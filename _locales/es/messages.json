@@ -360,10 +360,10 @@
     "message": "Saludo y búsqueda"
   },
   "searchAria": {
-    "message": "Buscar en la web o mediante prefijos"
+    "message": "Buscar en la web, ir a sitios o usar prefijos"
   },
   "searchPlaceholder": {
-    "message": "Buscar en la web, URL o !gh !yt !r !mdn !so !w..."
+    "message": "Buscar en la web, sitio, URL o !gh !yt !r !mdn !so !w..."
   },
   "searchInLabel": {
     "message": "Buscar en $A1$...",
@@ -388,7 +388,30 @@
     }
   },
   "bangSuggestAria": {
-    "message": "Sugerencias de prefijos bang"
+    "message": "Sugerencias de sitios y prefijos bang"
+  },
+  "siteSourceStone": {
+    "message": "Acceso"
+  },
+  "siteSourceRecent": {
+    "message": "Reciente"
+  },
+  "siteSourceTop": {
+    "message": "Frecuente"
+  },
+  "siteRemoveRecentTitle": {
+    "message": "Quitar de recientes"
+  },
+  "siteRemoveRecentAria": {
+    "message": "Quitar $A1$ de recientes",
+    "placeholders": {
+      "a1": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteSuggestHint": {
+    "message": "↑↓ elegir · Tab completar · Enter nueva pestaña"
   },
   "pondHintPrefix": {
     "message": "Clic en el agua o tecla F para alimentar · Prefijos:"

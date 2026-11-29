@@ -361,7 +361,7 @@
       <h1 id="greeting" class="greeting"></h1>
 
       <div class="search-box-wrap">
-        <form id="search-form" class="search-form" action="https://www.google.com/search" method="GET" role="search">
+        <form id="search-form" class="search-form" action="https://www.google.com/search" method="GET" target="_blank" role="search">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
@@ -373,7 +373,7 @@
             type="search"
             name="q"
             maxlength="2048"
-            placeholder="Buscar en la web, URL o !gh !yt !r !mdn !so !w..."
+            placeholder="Buscar en la web, sitio, URL o !gh !yt !r !mdn !so !w..."
             data-i18n-placeholder="searchPlaceholder"
             autocomplete="off"
             spellcheck="false"
@@ -381,7 +381,7 @@
             aria-autocomplete="list"
             aria-controls="bang-suggestions"
             aria-expanded="false"
-            aria-label="Buscar en la web o mediante prefijos"
+            aria-label="Buscar en la web, ir a sitios o usar prefijos"
             data-i18n-aria-label="searchAria"
           >
           <button type="submit" class="search-submit" aria-label="Buscar" data-i18n-aria-label="searchSubmitAria">
@@ -390,7 +390,7 @@
             </svg>
           </button>
         </form>
-        <ul id="bang-suggestions" class="bang-suggestions" role="listbox" aria-label="Sugerencias de prefijos bang" data-i18n-aria-label="bangSuggestAria" hidden></ul>
+        <ul id="bang-suggestions" class="bang-suggestions" role="listbox" aria-label="Sugerencias de sitios y prefijos bang" data-i18n-aria-label="bangSuggestAria" hidden></ul>
       </div>
 
       <p class="pond-hint"><span id="pond-hint-prefix" data-i18n="pondHintPrefix">Clic en el agua o tecla F para alimentar · Prefijos:</span> <code>!gh</code> <code>!yt</code> <code>!r</code> <code>!mdn</code> <code>!so</code> <code>!w</code></p>

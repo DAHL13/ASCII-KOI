@@ -10,7 +10,10 @@ import { clampInt } from './core/math.js';
 import {
   loadCustomBangs,
   loadPrefs,
+  loadRecentSites,
   normalizePrefs,
+  recordRecentSite,
+  removeRecentSite,
   savePrefs,
   subscribeSyncChanges,
   syncPullAll
@@ -178,6 +181,7 @@ export function initApp() {
   let faunaCtrl = null;
   let biomeCtrl = null;
   let settingsCtrl = null;
+  let smartSearch = null;
 
   const atlas = new GlyphAtlas(window.devicePixelRatio || 1);
 
@@ -580,19 +584,36 @@ export function initApp() {
     resetBtn: stoneResetBtn,
     engine,
     onLayoutChange: scheduleObstacleSync,
+    onStonesChange: (stones) => {
+      if (smartSearch) smartSearch.setStones(stones);
+    },
     onModalToggle: (open) => {
       stoneModalOpen = Boolean(open);
       syncInertStates();
     }
   });
 
-  const smartSearch = new SmartSearchController({
+  smartSearch = new SmartSearchController({
     form: searchForm,
     input: searchInput,
     badgeEl: bangBadge,
     suggestionsEl: bangSuggestions,
-    customBangs
+    customBangs,
+    stones: riverStones.stones,
+    recentSites: loadRecentSites(),
+    onVisitSite: recordRecentSite,
+    onRemoveRecentSite: removeRecentSite
   });
+
+  if (typeof chrome !== 'undefined' && chrome.topSites && typeof chrome.topSites.get === 'function') {
+    try {
+      chrome.topSites.get((sites) => {
+        if (chrome.runtime && chrome.runtime.lastError) return;
+        if (!Array.isArray(sites)) return;
+        smartSearch.setTopSites(sites.slice(0, 20));
+      });
+    } catch (_) {}
+  }
 
   const initialBaseTitle = t((BIOME_CONFIG[prefs.biome] || BIOME_CONFIG.pond).titleKey);
   pomodoro = new PomodoroController({
@@ -724,6 +745,9 @@ export function initApp() {
     },
     onDailyFocus: (syncedFocus) => {
       clockCtrl.setDailyFocus(syncedFocus);
+    },
+    onRecentSites: (recentSites) => {
+      smartSearch.setRecentSites(recentSites);
     }
   };
   syncPullAll(syncHandlers);

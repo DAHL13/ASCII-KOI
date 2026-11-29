@@ -5,9 +5,11 @@ import {
   DEFAULT_PREFS,
   LEGACY_PREFS_STORAGE_KEY,
   MAX_DAILY_FOCUS_LEN,
+  MAX_RECENT_SITES,
   MAX_STONES,
   MAX_USERNAME_LEN,
   PREFS_STORAGE_KEY,
+  RECENT_SITES_STORAGE_KEY,
   SPACE_ORBIT_SPEEDS,
   SPACE_PALETTE_KEYS,
   SPECIES_KEYS,
@@ -16,7 +18,9 @@ import {
 import { clampInt } from './math.js';
 import {
   MAX_CUSTOM_BANGS,
+  canonicalSiteKey,
   createStoneId,
+  deriveSiteTitle,
   sanitizeCustomBang,
   sanitizeHttpUrl,
   shortenTitle
@@ -329,6 +333,11 @@ export function subscribeSyncChanges(handlers = {}) {
         } catch (_) {}
       }
     }
+    if (key === null || key === RECENT_SITES_STORAGE_KEY) {
+      if (handlers.onRecentSites) {
+        handlers.onRecentSites(loadRecentSites());
+      }
+    }
   };
 
   window.addEventListener('storage', onWindowStorage);
@@ -460,4 +469,72 @@ export function importAllConfig(rawJsonText) {
   } catch (_) {
     return { ok: false, error: 'invalid_json' };
   }
+}
+
+export function sanitizeRecentSitesArray(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < rawList.length && out.length < MAX_RECENT_SITES; i++) {
+    const item = rawList[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const safeUrl = sanitizeHttpUrl(item.url);
+    if (!safeUrl) continue;
+    const key = canonicalSiteKey(safeUrl);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const visitsNum = Number(item.visits);
+    const lastVisitedNum = Number(item.lastVisited);
+    out.push({
+      title: deriveSiteTitle(safeUrl, item.title),
+      url: safeUrl,
+      visits: Number.isFinite(visitsNum) && visitsNum > 0 ? Math.min(9999, Math.round(visitsNum)) : 1,
+      lastVisited: Number.isFinite(lastVisitedNum) && lastVisitedNum > 0 ? lastVisitedNum : 0
+    });
+  }
+  return out;
+}
+
+export function loadRecentSites() {
+  try {
+    const raw = localStorage.getItem(RECENT_SITES_STORAGE_KEY);
+    if (!raw) return [];
+    return sanitizeRecentSitesArray(JSON.parse(raw));
+  } catch (_) {
+    return [];
+  }
+}
+
+export function saveRecentSites(list) {
+  const clean = sanitizeRecentSitesArray(list);
+  try {
+    localStorage.setItem(RECENT_SITES_STORAGE_KEY, JSON.stringify(clean));
+  } catch (_) {}
+  return clean;
+}
+
+export function recordRecentSite(site) {
+  const rawUrl = typeof site === 'string' ? site : site && site.url;
+  const rawTitle = typeof site === 'object' && site ? site.title : '';
+  const safeUrl = sanitizeHttpUrl(rawUrl);
+  if (!safeUrl) return loadRecentSites();
+
+  const key = canonicalSiteKey(safeUrl);
+  const current = loadRecentSites();
+  const existing = current.find((entry) => canonicalSiteKey(entry.url) === key);
+  const nextEntry = {
+    title: deriveSiteTitle(safeUrl, rawTitle || (existing ? existing.title : '')),
+    url: safeUrl,
+    visits: existing ? Math.min(9999, existing.visits + 1) : 1,
+    lastVisited: Date.now()
+  };
+  const filtered = current.filter((entry) => canonicalSiteKey(entry.url) !== key);
+  return saveRecentSites([nextEntry, ...filtered].slice(0, MAX_RECENT_SITES));
+}
+
+export function removeRecentSite(url) {
+  const key = canonicalSiteKey(url);
+  if (!key) return loadRecentSites();
+  const current = loadRecentSites();
+  return saveRecentSites(current.filter((entry) => canonicalSiteKey(entry.url) !== key));
 }

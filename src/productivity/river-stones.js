@@ -42,6 +42,7 @@ export class RiverStonesManager {
     this.engine = options.engine;
     this.onLayoutChange = options.onLayoutChange || (() => {});
     this.onModalToggle = options.onModalToggle || (() => {});
+    this.onStonesChange = options.onStonesChange || (() => {});
 
     this.stones = [];
     this.editMode = false;
@@ -480,6 +481,7 @@ export class RiverStonesManager {
     });
 
     this.addBtn.disabled = this.stones.length >= MAX_STONES;
+    this.onStonesChange(this.stones.slice());
     requestAnimationFrame(() => this.onLayoutChange());
   }
 

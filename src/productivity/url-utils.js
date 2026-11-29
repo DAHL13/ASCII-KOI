@@ -196,6 +196,58 @@ export function extractHostname(url) {
   }
 }
 
+export function canonicalSiteKey(url) {
+  const safeUrl = sanitizeHttpUrl(url);
+  if (!safeUrl) return '';
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const port = parsed.port ? `:${parsed.port}` : '';
+    const rawPath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+    return `${host}${port}${rawPath.toLowerCase()}${parsed.search}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+export function deriveSiteTitle(url, rawTitle = '') {
+  const cleanTitle = typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 64) : '';
+  if (cleanTitle) return cleanTitle;
+  const host = extractHostname(url).replace(/^www\./i, '');
+  if (!host) return t('stoneDefaultSite');
+  const stem = host.split('.')[0] || host;
+  return stem.charAt(0).toUpperCase() + stem.slice(1);
+}
+
+export function formatDisplayUrl(url) {
+  const safeUrl = sanitizeHttpUrl(url);
+  if (!safeUrl) return '';
+  try {
+    const parsed = new URL(safeUrl);
+    const hostPort = parsed.host.replace(/^www\./i, '');
+    const path = parsed.pathname === '/' && !parsed.search && !parsed.hash ? '' : parsed.pathname;
+    return `${hostPort}${path}${parsed.search}${parsed.hash}`;
+  } catch (_) {
+    return safeUrl;
+  }
+}
+
+export function formatUrlForInput(url) {
+  const safeUrl = sanitizeHttpUrl(url);
+  if (!safeUrl) return '';
+  try {
+    const parsed = new URL(safeUrl);
+    const path = parsed.pathname === '/' && !parsed.search && !parsed.hash ? '' : parsed.pathname;
+    const stripped = `${parsed.host}${path}${parsed.search}${parsed.hash}`;
+    if (resolveDirectUrl(stripped) === parsed.href) {
+      return stripped;
+    }
+    return parsed.href;
+  } catch (_) {
+    return safeUrl;
+  }
+}
+
 export function shortenTitle(title, url) {
   const raw = (title || '').trim();
   if (raw) {

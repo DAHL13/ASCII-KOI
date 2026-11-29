@@ -360,10 +360,10 @@
     "message": "Greeting and search"
   },
   "searchAria": {
-    "message": "Search the web or use search bangs"
+    "message": "Search the web, visit sites, or use bangs"
   },
   "searchPlaceholder": {
-    "message": "Search the web, URL, or !gh !yt !r !mdn !so !w..."
+    "message": "Search the web, site, URL, or !gh !yt !r !mdn !so !w..."
   },
   "searchInLabel": {
     "message": "Search $A1$...",
@@ -388,7 +388,30 @@
     }
   },
   "bangSuggestAria": {
-    "message": "Bang prefix suggestions"
+    "message": "Site and bang prefix suggestions"
+  },
+  "siteSourceStone": {
+    "message": "Shortcut"
+  },
+  "siteSourceRecent": {
+    "message": "Recent"
+  },
+  "siteSourceTop": {
+    "message": "Frequent"
+  },
+  "siteRemoveRecentTitle": {
+    "message": "Remove from recent"
+  },
+  "siteRemoveRecentAria": {
+    "message": "Remove $A1$ from recent",
+    "placeholders": {
+      "a1": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteSuggestHint": {
+    "message": "↑↓ select · Tab complete · Enter new tab"
   },
   "pondHintPrefix": {
     "message": "Click water or press F to feed · Bangs:"

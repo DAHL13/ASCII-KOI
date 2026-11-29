@@ -1,7 +1,9 @@
 import {
   DEFAULT_PREFS,
+  MAX_RECENT_SITES,
   POMO_STORAGE_KEY,
   PREFS_STORAGE_KEY,
+  RECENT_SITES_STORAGE_KEY,
   STONES_STORAGE_KEY
 } from '../src/core/constants.js';
 import { t } from '../src/core/i18n.js';
@@ -13,7 +15,10 @@ import {
   loadCustomBangs,
   loadDailyFocus,
   loadPrefs,
+  loadRecentSites,
   normalizePrefs,
+  recordRecentSite,
+  removeRecentSite,
   saveCustomBangs,
   saveDailyFocus,
   savePrefs,
@@ -27,11 +32,20 @@ import { SpaceLayer } from '../src/ecosystem/space.js';
 import { BOAT_COUNT, GreatWaveLayer, WAVE_CLAW_COUNT } from '../src/ecosystem/wave.js';
 import { PomodoroController } from '../src/productivity/pomodoro.js';
 import { RiverStonesManager } from '../src/productivity/river-stones.js';
-import { SmartSearchController } from '../src/productivity/smart-search.js';
+import {
+  buildSiteCatalog,
+  damerauPrefixDistance,
+  searchSiteSuggestions
+} from '../src/productivity/site-autocomplete.js';
+import { SmartSearchController, openUrlInNewTab } from '../src/productivity/smart-search.js';
 import {
   buildBangQueryUrl,
+  canonicalSiteKey,
   createStoneId,
+  deriveSiteTitle,
   extractHostname,
+  formatDisplayUrl,
+  formatUrlForInput,
   getBangSearchUrl,
   isValidIpv4,
   mergeBangs,
@@ -974,6 +988,216 @@ test('GreatWaveLayer 3D natural ocean motion, pointer parallax, boats, and KoiPo
   engine.render();
   assertEqual(eco.waveLayer._backdropEco, true, 'Great Wave backdrop cache must update when Eco mode toggles');
   engine.destroy();
+});
+
+test('site-autocomplete fuzzy matching, priority catalog, recent storage, and SmartSearchController site navigation', () => {
+  localStorage.clear();
+
+  // url-utils helpers
+  assertEqual(canonicalSiteKey('https://www.GitHub.com/'), 'github.com');
+  assertEqual(canonicalSiteKey('https://github.com/DAHL13/'), 'github.com/dahl13');
+  assertEqual(deriveSiteTitle('https://docs.python.org/3/'), 'Docs');
+  assertEqual(formatDisplayUrl('https://www.youtube.com/'), 'youtube.com');
+  assertEqual(formatUrlForInput('https://github.com/'), 'github.com');
+  assertEqual(formatUrlForInput('http://localhost:3000/app'), 'localhost:3000/app');
+  assertEqual(formatUrlForInput('http://example.com/'), 'http://example.com/');
+  assertEqual(formatUrlForInput('https://site.museum/'), 'https://site.museum/');
+
+  // recent sites persistence & sanitization
+  recordRecentSite({ title: 'Bad', url: 'javascript:alert(1)' });
+  assertEqual(loadRecentSites().length, 0, 'Unsafe recent site URL must be rejected');
+  recordRecentSite({ title: 'Local App', url: 'http://localhost:5173/dashboard' });
+  recordRecentSite({ title: 'Local App', url: 'http://localhost:5173/dashboard' });
+  const recents = loadRecentSites();
+  assertEqual(recents.length, 1);
+  assertEqual(recents[0].visits, 2);
+  for (let i = 0; i < MAX_RECENT_SITES + 10; i++) {
+    recordRecentSite({ title: `Site ${i}`, url: `https://site${i}.example.com` });
+  }
+  assertEqual(loadRecentSites().length, MAX_RECENT_SITES, 'Recent sites must cap at MAX_RECENT_SITES');
+  removeRecentSite('https://site0.example.com');
+  assertEqual(loadRecentSites().some((s) => s.url.includes('site0.example.com')), false);
+  localStorage.removeItem(RECENT_SITES_STORAGE_KEY);
+
+  // Fuzzy distance & catalog matching
+  assertEqual(damerauPrefixDistance('gihtub', 'github', 2).fullDist, 1);
+  assertEqual(damerauPrefixDistance('stakover', 'stackoverflow', 2).prefixDist, 1);
+
+  const catalog = buildSiteCatalog({
+    stones: [{ id: 's1', title: 'Mi GitLab', url: 'https://gitlab.com' }],
+    recentSites: [{ title: 'Dev Dashboard', url: 'http://localhost:5173/dashboard', visits: 3 }],
+    topSites: [{ title: 'MDN', url: 'https://developer.mozilla.org/es/' }],
+    customBangs: [],
+    lang: 'es'
+  });
+
+  // Stone priority beats built-in GitHub when both start with 'git'
+  const gitHits = searchSiteSuggestions('git', catalog);
+  assertEqual(gitHits[0].url, 'https://gitlab.com/', 'River Stone must outrank built-in popular site');
+
+  // Typo tolerance tests
+  assertEqual(searchSiteSuggestions('yutub', catalog)[0]?.url, 'https://www.youtube.com/');
+  assertEqual(searchSiteSuggestions('youtbe', catalog)[0]?.url, 'https://www.youtube.com/');
+  assertEqual(searchSiteSuggestions('githb', catalog)[0]?.url, 'https://github.com/');
+  assertEqual(searchSiteSuggestions('gihtub', catalog)[0]?.url, 'https://github.com/');
+  assertEqual(searchSiteSuggestions('github.con', catalog)[0]?.url, 'https://github.com/');
+  assertEqual(searchSiteSuggestions('gmial', catalog)[0]?.url, 'https://mail.google.com/');
+  assertEqual(searchSiteSuggestions('stakover', catalog)[0]?.url, 'https://stackoverflow.com/');
+  assertEqual(searchSiteSuggestions('wikped', catalog)[0]?.url, 'https://es.wikipedia.org/');
+  assertEqual(searchSiteSuggestions('watsap', catalog)[0]?.url, 'https://web.whatsapp.com/');
+  assertEqual(searchSiteSuggestions('chagpt', catalog)[0]?.url, 'https://chatgpt.com/');
+  assert(
+    searchSiteSuggestions('traductor', catalog).some((s) => s.url === 'https://translate.google.com/'),
+    'Keyword alias traductor must include Google Translate'
+  );
+  assertEqual(searchSiteSuggestions('localhost:51', catalog)[0]?.url, 'http://localhost:5173/dashboard');
+
+  // Normal multi-word web searches must NOT return site suggestions
+  assertEqual(searchSiteSuggestions('koi pond', catalog).length, 0);
+  assertEqual(searchSiteSuggestions('como hacer arroz', catalog).length, 0);
+
+  // SmartSearchController DOM interactions for site autocomplete
+  sandboxEl.innerHTML = `
+    <form id="sf3">
+      <button id="bb3" type="button" hidden></button>
+      <input id="si3" type="search">
+      <ul id="bs3" role="listbox" hidden></ul>
+    </form>
+  `;
+  const form = document.getElementById('sf3');
+  const input = document.getElementById('si3');
+  const badge = document.getElementById('bb3');
+  const listEl = document.getElementById('bs3');
+  const visited = [];
+  const navigated = [];
+
+  recordRecentSite({ title: 'Local App', url: 'http://localhost:5173/dashboard' });
+  const sc = new SmartSearchController({
+    form,
+    input,
+    badgeEl: badge,
+    suggestionsEl: listEl,
+    stones: [{ id: 'st-1', title: 'MiPortal', url: 'https://miportal.dev' }],
+    recentSites: loadRecentSites(),
+    onVisitSite: (site) => {
+      visited.push(site.url);
+      return recordRecentSite(site);
+    },
+    onRemoveRecentSite: (url) => removeRecentSite(url),
+    navigate: (url) => navigated.push(url)
+  });
+
+  // Typing misspelled 'githb' opens site suggestions with selectedIdx=-1
+  input.value = 'githb';
+  input.dispatchEvent(new Event('input'));
+  assertEqual(listEl.hidden, false, 'Site suggestions must open on typo query');
+  assertEqual(sc.suggestionMode, 'site');
+  assertEqual(sc.selectedIdx, -1, 'Site suggestions must not hijack plain Enter by default');
+
+  // Plain Enter without ArrowDown runs search instead of hijacking
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert(navigated[0].includes('google.com/search?q=githb'), 'Enter without selection should run search');
+  assertEqual(listEl.hidden, true);
+
+  // Re-open with 'yutub', ArrowDown selects first option, Enter navigates
+  input.value = 'yutub';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }));
+  assertEqual(sc.selectedIdx, 0);
+  assertEqual(input.getAttribute('aria-activedescendant'), 'site-opt-0');
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+  assertEqual(navigated[1], 'https://www.youtube.com/');
+  assert(visited.includes('https://www.youtube.com/'));
+
+  // Tab autocompletes URL into input and closes dropdown
+  input.value = 'miport';
+  input.dispatchEvent(new Event('input'));
+  assert(listEl.textContent.includes('MiPortal'), 'River Stone must appear in site suggestions');
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+  assertEqual(input.value, 'miportal.dev');
+  assertEqual(listEl.hidden, true);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assertEqual(navigated[2], 'https://miportal.dev/');
+
+  // Escape closes suggestions without navigating
+  input.value = 'local';
+  input.dispatchEvent(new Event('input'));
+  assertEqual(listEl.hidden, false);
+  const removeBtn = listEl.querySelector('.site-suggest-remove');
+  assert(Boolean(removeBtn), 'Recent site suggestion should provide remove button');
+  removeBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  assertEqual(listEl.hidden, true, 'Removing only recent match must close list');
+
+  input.value = 'githb';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+  assertEqual(listEl.hidden, true);
+
+  // New-tab opening behavior: openUrlInNewTab, default SmartSearchController navigation, and chrome.search NEW_TAB
+  const origChrome = window.chrome;
+  const origOpen = window.open;
+  try {
+    const openedTabs = [];
+    const windowOpens = [];
+    const searchCalls = [];
+
+    window.open = (url, target, features) => {
+      windowOpens.push({ url, target, features });
+      return {};
+    };
+
+    assertEqual(openUrlInNewTab('javascript:alert(1)'), false, 'Unsafe URL must not open tab');
+    assertEqual(openUrlInNewTab('https://github.com/'), true);
+    assertEqual(windowOpens[0].url, 'https://github.com/');
+    assertEqual(windowOpens[0].target, '_blank');
+    assert(windowOpens[0].features.includes('noopener'), 'New tab must enforce noopener');
+
+    window.chrome = {
+      runtime: {},
+      tabs: {
+        create: (opts) => openedTabs.push(opts.url)
+      },
+      search: {
+        query: (opts) => searchCalls.push(opts)
+      }
+    };
+
+    sandboxEl.innerHTML = `
+      <form id="sf4">
+        <button id="bb4" type="button" hidden></button>
+        <input id="si4" type="search">
+        <ul id="bs4" role="listbox" hidden></ul>
+      </form>
+    `;
+    const form4 = document.getElementById('sf4');
+    const input4 = document.getElementById('si4');
+    const badge4 = document.getElementById('bb4');
+    const list4 = document.getElementById('bs4');
+
+    const defaultCtrl = new SmartSearchController({
+      form: form4,
+      input: input4,
+      badgeEl: badge4,
+      suggestionsEl: list4
+    });
+
+    input4.value = 'yutub';
+    input4.dispatchEvent(new Event('input'));
+    input4.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }));
+    input4.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    assertEqual(openedTabs[0], 'https://www.youtube.com/', 'Selected suggestion must open in a new tab');
+    assertEqual(defaultCtrl.suggestionMode, '', 'Suggestions must close after opening site in new tab');
+
+    input4.value = 'koi pond';
+    form4.dispatchEvent(new Event('submit', { cancelable: true }));
+    assertEqual(searchCalls[0]?.disposition, 'NEW_TAB', 'chrome.search.query must open in NEW_TAB');
+  } finally {
+    window.chrome = origChrome;
+    window.open = origOpen;
+  }
+
+  sandboxEl.innerHTML = '';
+  localStorage.clear();
 });
 
 const DAILY_FOCUS_STORAGE_KEY_MOCK = 'unused_extra_key';

@@ -224,7 +224,7 @@ async function main() {
     assertEqual(document.activeElement, settingsBtn);
   });
 
-  await check('Search bang autocomplete & global keyboard shortcuts (/, F, R, P)', () => {
+  await check('Search bang & site autocomplete + global keyboard shortcuts (/, F, R, P)', () => {
     const searchInput = document.getElementById('search-input');
     const suggestions = document.getElementById('bang-suggestions');
     searchInput.value = '!np';
@@ -233,6 +233,52 @@ async function main() {
     searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     assertEqual(document.getElementById('bang-badge').textContent, 'npm');
     document.getElementById('bang-badge').click();
+
+    // Site autocomplete on typo & partial input
+    searchInput.focus();
+    searchInput.value = 'yutub';
+    searchInput.dispatchEvent(new Event('input'));
+    assertEqual(suggestions.hidden, false, 'Site autocomplete must open on misspelled site name');
+    assertEqual(searchInput.getAttribute('aria-expanded'), 'true');
+    assert(suggestions.textContent.includes('YouTube'), 'YouTube must appear for typo yutub');
+    assert(
+      document.documentElement.scrollWidth <= window.innerWidth + 1,
+      `Horizontal overflow with site autocomplete open: scrollWidth=${document.documentElement.scrollWidth} > innerWidth=${window.innerWidth}`
+    );
+
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    assertEqual(searchInput.getAttribute('aria-activedescendant'), 'site-opt-0');
+    assert(suggestions.querySelector('#site-opt-0.is-selected'), 'First site item must highlight on ArrowDown');
+
+    const origWindowOpen = window.open;
+    const openedInTab = [];
+    try {
+      window.open = (url, target, features) => {
+        openedInTab.push({ url, target, features });
+        return {};
+      };
+      searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      assertEqual(openedInTab[0]?.url, 'https://www.youtube.com/', 'Enter on selected site must open it in a new tab');
+      assertEqual(openedInTab[0]?.target, '_blank');
+      assertEqual(suggestions.hidden, true);
+    } finally {
+      window.open = origWindowOpen;
+    }
+
+    searchInput.value = 'yutub';
+    searchInput.dispatchEvent(new Event('input'));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    assertEqual(searchInput.value, 'www.youtube.com', 'Tab must complete selected site URL into input');
+    assertEqual(suggestions.hidden, true);
+
+    searchInput.value = 'githb';
+    searchInput.dispatchEvent(new Event('input'));
+    assertEqual(suggestions.hidden, false);
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assertEqual(suggestions.hidden, true, 'Escape must close site suggestions');
+    assertEqual(document.documentElement.getAttribute('data-zen'), null, 'Escape on suggestions must not toggle Zen');
+    searchInput.value = '';
 
     searchInput.blur();
     document.body.focus();
@@ -272,6 +318,27 @@ async function main() {
       const rowDelta = Math.max(...stoneTops) - Math.min(...stoneTops);
       assert(rowDelta <= 2, `Expected all 6 river stones on a single row at ${window.innerWidth}px, rowDelta=${rowDelta}`);
     }
+
+    // Adding a River Stone dynamically updates search bar autocomplete
+    document.getElementById('stone-add-btn').click();
+    document.getElementById('stone-title-input').value = 'MiIntranet';
+    document.getElementById('stone-url-input').value = 'miintranet.org';
+    document.getElementById('stone-modal-form').dispatchEvent(new Event('submit', { cancelable: true }));
+
+    const searchInput = document.getElementById('search-input');
+    const suggestions = document.getElementById('bang-suggestions');
+    searchInput.value = 'miintr';
+    searchInput.dispatchEvent(new Event('input'));
+    assertEqual(suggestions.hidden, false);
+    assert(suggestions.textContent.includes('MiIntranet'), 'New River Stone must appear in autocomplete');
+    assert(suggestions.textContent.includes(t('siteSourceStone')), 'River Stone suggestion should display shortcut badge');
+    searchInput.value = '';
+    searchInput.dispatchEvent(new Event('input'));
+
+    editBtn.click();
+    const delButtons = document.querySelectorAll('#river-stones-list .stone-mini-del');
+    delButtons[delButtons.length - 1].click();
+    editBtn.click();
   });
 
   await check('Background selector switches Space (palettes/orbit/meteor) & Aurora biomes + B shortcut', () => {

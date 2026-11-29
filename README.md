@@ -76,8 +76,9 @@ Extensión **Manifest V3** interactiva, multilingüe (`es` / `en`) y sin depende
   - Interruptor de lluvia suave (`|`, `/`, `'`) que genera micro-ondas azules `( )` → `(   )` al impactar en el agua.
 - **Accesos Directos "Piedras de Río":**
   - Fila inferior centrada en una línea con cantos rodados oscuros poblados automáticamente con `chrome.topSites` (con enlaces predeterminados de respaldo), favicons locales mediante `/_favicon/` con inicial de respaldo, edición, **reordenamiento por arrastrar y soltar (`drag & drop`) o botones `‹`/`›`**, sincronización con `chrome.storage.sync` y caché local.
-- **Buscador Inteligente (Bangs personalizables, autocompletado y URLs directas):**
+- **Buscador Inteligente (Autocompletado tolerante a errores, bangs personalizables y URLs directas):**
   - Usa `chrome.search.query()` para respetar el motor de búsqueda predeterminado del navegador (con respaldo automático a Google).
+  - Autocompletado local de sitios y páginas tolerante a errores tipográficos o nombres parciales combinando tus Piedras de Río, sitios frecuentes (`chrome.topSites`), historial reciente de la barra, bangs y un directorio base offline (`↑↓` elegir, `Tab` completar, `Enter` abrir en nueva pestaña).
   - Autocompletado interactivo al teclear `!`, bangs personalizados (solo HTTPS, con soporte `{q}`) configurables desde Ajustes y navegación directa de URLs.
 - **Reloj 12h/24h, Saludo Personalizado, Objetivo del Día y Atajos Rápidos:**
   - Formato horario `24h` / `12h`, nombre configurable en el saludo, campo minimalista de enfoque diario y atajos globales (`/` buscar, `F` alimentar/pulso, `R` lluvia, `B` alternar fondo, `P` Pomodoro, `Z` Zen).

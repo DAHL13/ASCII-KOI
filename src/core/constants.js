@@ -10,8 +10,10 @@ export const STONES_STORAGE_KEY = 'ascii_koi_river_stones_v1';
 export const POMO_STORAGE_KEY = 'ascii_koi_pomodoro_v1';
 export const CUSTOM_BANGS_STORAGE_KEY = 'ascii_koi_custom_bangs_v1';
 export const DAILY_FOCUS_STORAGE_KEY = 'ascii_koi_daily_focus_v1';
+export const RECENT_SITES_STORAGE_KEY = 'ascii_koi_recent_sites_v1';
 
 export const MAX_STONES = 8;
+export const MAX_RECENT_SITES = 50;
 export const MAX_USERNAME_LEN = 32;
 export const MAX_DAILY_FOCUS_LEN = 120;
 
