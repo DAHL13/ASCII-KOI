@@ -1,7 +1,7 @@
 export const ATLAS_CHARS = [
   '@', '#', '%', '*', '+', ':', '.', '~', '|', '/', "'", '(', ')', '·', 'o', '✿', '❀',
   '≈', '-', '>', '<', '°', '❄',
-  ',', ';', '_', '=', '\\', '^', 'r', 't', 'v', 'c', 'x', 'z', 'e', 'a', 's', 'n', 'u',
+  ',', ';', '_', '=', '\\', '^', '!', 'I', 'r', 't', 'v', 'c', 'x', 'z', 'e', 'a', 's', 'n', 'u',
   '0', 'O', 'Q', 'S', '8', 'B', 'R', 'K', 'N', 'M', 'W', '$'
 ];
 
@@ -153,13 +153,28 @@ export const PALETTE_COLORS = {
   nebulaVioletA: '#3b1f5e',
   nebulaVioletB: '#7044a3',
 
-  auroraEmerald: '#34d399',
+  auroraCore: '#d9ffe8',
   auroraLime: '#6ee7b7',
+  auroraMint: '#4ade80',
+  auroraEmerald: '#34d399',
+  auroraGreenDeep: '#059669',
   auroraCyan: '#22d3ee',
   auroraTeal: '#0d9488',
+  auroraAquaDeep: '#0f5c6e',
+  auroraIndigo: '#6366f1',
   auroraViolet: '#a78bfa',
+  auroraPurpleDeep: '#5b21b6',
   auroraMagenta: '#e879f9',
+  auroraCrimson: '#f43f8e',
   mountainRidge: '#2a4858',
+  fjordRockDark: '#0b1826',
+  fjordRockMid: '#162d42',
+  fjordRockLight: '#2b4f6b',
+  fjordSnowLit: '#d4f3f9',
+  fjordSnowMid: '#7cb5cc',
+  fjordPineDark: '#07171f',
+  fjordPineMid: '#11333b',
+  fjordPineTip: '#216160',
 
   waveAbyss: '#07152e',
   wavePrussianDeep: '#0f2b5c',

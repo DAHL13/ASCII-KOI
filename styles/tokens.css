@@ -198,10 +198,10 @@ html[data-biome="aurora"],
 html[data-biome="aurora"][data-solar="day"],
 html[data-biome="aurora"][data-solar="sunset"],
 html[data-biome="aurora"][data-solar="night"] {
-  --bg-base: #030914;
-  --bg-radial-1: rgba(12, 46, 54, 0.34);
-  --bg-radial-2: rgba(28, 18, 56, 0.20);
-  --bg-radial-accent: rgba(52, 211, 153, 0.09);
+  --bg-base: #020712;
+  --bg-radial-1: rgba(10, 44, 58, 0.34);
+  --bg-radial-2: rgba(24, 16, 56, 0.24);
+  --bg-radial-accent: rgba(52, 211, 153, 0.11);
   --biome-accent: #34d399;
 }
 

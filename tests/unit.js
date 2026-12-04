@@ -854,7 +854,7 @@ test('AuroraLayer, aurora biome, geomagnetic surge reward, and KoiPondEngine aur
   assertEqual(engine.trailPool.items.some((tr) => tr.active), false, 'Aurora hover must not spawn cursor trails');
   engine.update(0.016);
   engine.render();
-  assert(glyphDraws > 200, `Expected aurora glyphs drawn, got ${glyphDraws}`);
+  assert(glyphDraws > 600, `Expected rich aurora glyphs drawn, got ${glyphDraws}`);
   const firstTerrainCanvas = eco.auroraLayer._terrainCanvas;
   assert(Boolean(firstTerrainCanvas), 'Aurora terrain OffscreenCanvas must be created on render');
   engine.render();
@@ -870,6 +870,10 @@ test('AuroraLayer, aurora biome, geomagnetic surge reward, and KoiPondEngine aur
   engine.setEcoMode('on');
   engine.render();
   assertEqual(eco.auroraLayer._terrainEco, true, 'Aurora terrain cache must update when Eco mode toggles');
+
+  eco.auroraLayer.resize(800, 600);
+  eco.auroraLayer.render(canvas.getContext('2d'), atlas, 1.5, 'night', false);
+  assertEqual(eco.auroraLayer._terrainW, 800, 'Aurora terrain cache must rebuild cleanly after resize');
   engine.destroy();
 });
 
