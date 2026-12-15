@@ -2,7 +2,7 @@
 
 Extensión **Manifest V3** interactiva, multilingüe (`es` / `en`) y sin dependencias externas que reemplaza la página de Nueva Pestaña por un estanque zen luminoso en arte ASCII. Construida con módulos ES nativos, HTML5 Canvas, un atlas de glifos pre-renderizados (`OffscreenCanvas`), Object Pooling sin asignaciones en bucle y herramientas de productividad diaria.
 
-**[Descargar última versión (Release)](https://github.com/DAHL13/ACSII-KOI/releases/latest)** · **[Política de Privacidad](PRIVACY.md)**
+**[Descargar última versión (Release)](https://github.com/DAHL13/ASCII-KOI/releases/latest)** · **[Política de Privacidad](PRIVACY.md)**
 
 ---
 
@@ -52,7 +52,7 @@ Extensión **Manifest V3** interactiva, multilingüe (`es` / `en`) y sin depende
 ## Características
 
 - **Interfaz Estilo Apple (macOS / visionOS):**
-  - Barra de menú superior translúcida de ancho completo, reloj protagonista tipo pantalla de bloqueo, buscador tipo Spotlight con vidrio esmerilado, Dock translúcido con piedras de río orgánicas, popovers tipo Control Center con indicador `✓` y hoja de Ajustes agrupada con interruptores tipo píldora.
+  - Barra de menú superior translúcida de ancho completo con selector de escenario anclado a la izquierda (cero saltos entre fondos), controles contextuales sincronizados, **auto-difuminado suave al 70% tras 5 segundos** (se despierta al acercar el cursor o navegar con teclado), reloj protagonista tipo pantalla de bloqueo, buscador tipo Spotlight con vidrio esmerilado, Dock translúcido con piedras de río orgánicas, popovers tipo Control Center anclados a su botón y hoja de Ajustes agrupada con interruptores tipo píldora.
 - **Selector de Escenarios y Fondos (`Estanque`, `Mar`, `Arrecife`, `Invierno`, `Espacio`, `Aurora Boreal` y `Gran Ola 3D`):**
   - **Hábitats acuáticos:**
     - **Estanque:** Nenúfares ASCII con muesca en `"V"`, flores de loto, deriva suave, colisiones elásticas y oclusión 2.5D (*broad-phase* + *narrow-phase* al `22%` de opacidad sin brillo).
@@ -60,7 +60,7 @@ Extensión **Manifest V3** interactiva, multilingüe (`es` / `en`) y sin depende
     - **Invierno:** Paleta glaciar con nevada suave en ASCII (`❄`, `*`, `·`).
   - **Cosmos y cielo nocturno (no acuáticos):**
     - **Espacio Profundo (Agujero Negro ASCII):** Disco de acreción gravitacional en espiral kepleriana, anillo de fotones, arco sutil de lente gravitacional (*Einstein ring*), banda tenue de la Vía Láctea, estrellas 3D, **6 planetas únicos con lunas en órbita** y cámara orbital lenta 3D sin interferencia del puntero. Incluye 3 paletas estelares (*Dorado*, *Quásar Azul* y *Violeta*) y control de velocidad/pausa orbital (`Pausa`, `0.5×`, `1×`, `2×`).
-    - **Aurora Boreal:** Cortinas electromagnéticas ondulantes en esmeralda, cian, violeta y magenta sobre cordillera alpina con crestas iluminadas, pinos y estrellas fugaces.
+    - **Aurora Boreal:** Cortinas electromagnéticas 3D en perspectiva ondulante en esmeralda, cian, violeta y magenta sobre cordillera ártica con reflejo dinámico en fiordo, crestas iluminadas, pinos y estrellas fugaces.
   - **Cultura japonesa (no acuático):**
     - **Gran Ola · Kanagawa 3D:** Recreación dinámica de *La Gran Ola de Kanagawa* en arte ASCII 3D con oleaje oceánico natural, espuma, barcas tradicionales y el Monte Fuji al fondo, con paralaje suave del puntero.
   - Alterna al instante entre el escenario cósmico/celeste activo y tu último hábitat acuático pulsando la tecla `B`.
@@ -80,8 +80,8 @@ Extensión **Manifest V3** interactiva, multilingüe (`es` / `en`) y sin depende
   - Usa `chrome.search.query()` para respetar el motor de búsqueda predeterminado del navegador (con respaldo automático a Google).
   - Autocompletado local de sitios y páginas tolerante a errores tipográficos o nombres parciales combinando tus Piedras de Río, sitios frecuentes (`chrome.topSites`), historial reciente de la barra, bangs y un directorio base offline (`↑↓` elegir, `Tab` completar, `Enter` abrir en nueva pestaña).
   - Autocompletado interactivo al teclear `!`, bangs personalizados (solo HTTPS, con soporte `{q}`) configurables desde Ajustes y navegación directa de URLs.
-- **Reloj 12h/24h, Saludo Personalizado, Objetivo del Día y Atajos Rápidos:**
-  - Formato horario `24h` / `12h`, nombre configurable en el saludo, campo minimalista de enfoque diario y atajos globales (`/` buscar, `F` alimentar/pulso, `R` lluvia, `B` alternar fondo, `P` Pomodoro, `Z` Zen).
+- **Reloj 12h/24h, Saludos Creativos Sincronizados, Objetivo del Día y Atajos Rápidos:**
+  - Formato horario `24h` / `12h`, **saludos creativos rotativos según las 6 franjas horarias** (`es` / `en`, sincronizados entre todas las pestañas y personalizables con tu nombre), campo minimalista de enfoque diario y atajos globales (`/` buscar, `F` alimentar/pulso, `R` lluvia, `B` alternar fondo, `P` Pomodoro, `Z` Zen).
 - **Temporizador Pomodoro Temático (`🌸`, `☄️`, `✨`, `🌊`):**
   - Widget colapsable de escritorio con anillo circular SVG (*Enfoque 25:00* / *Descanso 05:00*) y botón de previsualización adaptado al escenario.
   - Al completar una sesión de enfoque, activa una lluvia de pétalos de cerezo (`🌸`, durante 25 s en hábitats acuáticos), una **lluvia de meteoros + destello gravitacional (`☄️`)** en Espacio Profundo, una **tormenta geomagnética boreal (`✨`)** en Aurora Boreal, o una **marejada tempestuosa (`🌊`)** en La Gran Ola 3D.
@@ -108,14 +108,14 @@ Escribe un prefijo seguido de un espacio al inicio de la barra de búsqueda para
 ## Instalación
 
 ### Microsoft Edge
-1. Descarga el archivo `.zip` más reciente desde **[Releases](https://github.com/DAHL13/ACSII-KOI/releases/latest)** y descomprímelo en una carpeta permanente.
+1. Descarga el archivo `.zip` más reciente desde **[Releases](https://github.com/DAHL13/ASCII-KOI/releases/latest)** y descomprímelo en una carpeta permanente.
 2. Abre `edge://extensions` en Microsoft Edge.
 3. Activa el **Modo de desarrollador** en el panel lateral o esquina superior.
 4. Haz clic en **Cargar descomprimida** y selecciona la carpeta extraída que contiene `manifest.json`.
 5. Abre una nueva pestaña. Cuando Edge pregunte si deseas mantener el cambio de Nueva Pestaña, pulsa **"Conservar los cambios"**.
 
 ### Google Chrome / Brave / Vivaldi
-1. Descarga y descomprime el `.zip` más reciente desde **[Releases](https://github.com/DAHL13/ACSII-KOI/releases/latest)**.
+1. Descarga y descomprime el `.zip` más reciente desde **[Releases](https://github.com/DAHL13/ASCII-KOI/releases/latest)**.
 2. Abre `chrome://extensions` (o `brave://extensions` / `vivaldi://extensions`).
 3. Activa el **Modo de desarrollador** en la esquina superior derecha.
 4. Haz clic en **Cargar descomprimida** y selecciona la carpeta extraída.
@@ -131,7 +131,7 @@ Escribe un prefijo seguido de un espacio al inicio de la barra de búsqueda para
 - `src/ecosystem/`: nenúfares 2.5D (`lilies.js`), lluvia/pétalos/nieve (`weather.js`), capas oceánicas (`ocean.js`), espacio profundo 3D (`space.js`), aurora boreal (`aurora.js`), Gran Ola 3D (`wave.js`) y fachada `PondEcosystem` (`ecosystem.js`).
 - `src/simulation/`: criaturas articuladas (`creature.js`, `species/*.js` incluyendo `manta.js` y `carp.js`), cardumen con `SpatialHashGrid` (`bait-school.js`) y `KoiPondEngine` con modo Eco (`engine.js`).
 - `src/productivity/`: validación de URLs/bangs (`url-utils.js`), accesos directos reordenables (`river-stones.js`), buscador con autocompletado (`smart-search.js`) y Pomodoro (`pomodoro.js`).
-- `src/ui/`: controladores modulares (`clock-greeting.js`, `zen-mode.js`, `biome-popover.js`, `fauna-popover.js`, `settings-modal.js`).
+- `src/ui/`: controladores modulares (`clock-greeting.js`, `greetings.js`, `topbar-autodim.js`, `zen-mode.js`, `biome-popover.js`, `fauna-popover.js`, `settings-modal.js`).
 - `styles/`: hojas divididas en cascada (`tokens.css`, `base.css`, `topbar.css`, `stage.css`, `stones.css`, `pomodoro.css`, `fauna-popover.css`, `settings.css`, `responsive.css`).
 - `_locales/{es,en}/messages.json`: traducciones nativas MV3.
 
