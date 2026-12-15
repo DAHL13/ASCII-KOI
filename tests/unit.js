@@ -59,6 +59,15 @@ import { BaitSchool, SpatialHashGrid } from '../src/simulation/bait-school.js';
 import { KoiPondEngine } from '../src/simulation/engine.js';
 import { GiantCarp } from '../src/simulation/species/carp.js';
 import { MantaRay } from '../src/simulation/species/manta.js';
+import {
+  TOPBAR_AUTODIM_DELAY_MS,
+  createTopBarAutoDimController
+} from '../src/ui/topbar-autodim.js';
+import {
+  GREETING_BANK,
+  getCreativeGreeting,
+  getGreetingPeriod
+} from '../src/ui/greetings.js';
 
 const reportEl = document.getElementById('test-report');
 const summaryEl = document.getElementById('test-summary');
@@ -1202,6 +1211,111 @@ test('site-autocomplete fuzzy matching, priority catalog, recent storage, and Sm
 
   sandboxEl.innerHTML = '';
   localStorage.clear();
+});
+
+test('TopBarAutoDimController dims after delay, wakes on hover/approach/popover, and respects Zen mode', async () => {
+  assertEqual(TOPBAR_AUTODIM_DELAY_MS, 5000, 'Default auto-dim delay must be 5000ms');
+  sandboxEl.innerHTML = '<header id="tb-test"><button id="tb-btn">Scene</button></header>';
+  const bar = document.getElementById('tb-test');
+  let popoverOpen = false;
+  let zenActive = false;
+
+  const ctrl = createTopBarAutoDimController({
+    topBar: bar,
+    delayMs: 35,
+    shouldStayAwake: () => popoverOpen,
+    isZenMode: () => zenActive
+  });
+
+  assertEqual(ctrl.isDimmed(), false, 'Top bar must start fully visible');
+  await new Promise((r) => setTimeout(r, 60));
+  assertEqual(ctrl.isDimmed(), true, 'Top bar must dim after idle delay');
+
+  // Approaching top edge wakes bar immediately
+  ctrl.handlePointerMove({ clientY: 32 });
+  assertEqual(ctrl.isDimmed(), false, 'Pointer near top edge must wake top bar');
+
+  // Hovering keeps bar awake indefinitely
+  bar.dispatchEvent(new PointerEvent('pointerenter'));
+  await new Promise((r) => setTimeout(r, 60));
+  assertEqual(ctrl.isDimmed(), false, 'Hovering top bar must prevent dimming');
+
+  // Leaving re-arms timer
+  bar.dispatchEvent(new PointerEvent('pointerleave'));
+  await new Promise((r) => setTimeout(r, 60));
+  assertEqual(ctrl.isDimmed(), true, 'Leaving top bar must dim again after delay');
+
+  // Open popover keeps bar awake until closed
+  popoverOpen = true;
+  ctrl.sync();
+  assertEqual(ctrl.isDimmed(), false, 'Open popover must keep top bar awake');
+  await new Promise((r) => setTimeout(r, 60));
+  assertEqual(ctrl.isDimmed(), false, 'Top bar must not dim while popover stays open');
+
+  popoverOpen = false;
+  ctrl.sync();
+  await new Promise((r) => setTimeout(r, 60));
+  assertEqual(ctrl.isDimmed(), true, 'Closing popover must resume auto-dim countdown');
+
+  // Zen mode clears dimmed class cleanly
+  zenActive = true;
+  ctrl.sync();
+  assertEqual(ctrl.isDimmed(), false, 'Zen mode should clear is-dimmed class');
+
+  ctrl.destroy();
+  sandboxEl.innerHTML = '';
+});
+
+test('Creative time-of-day greetings cover all 24 hours, sync across tabs, rotate by hour/day, and embed userName', () => {
+  const sampleDate = new Date(2026, 11, 14, 21, 30, 0);
+  const sameHourLaterMin = new Date(2026, 11, 14, 21, 55, 0);
+  const nextDaySameHour = new Date(2026, 11, 15, 21, 30, 0);
+
+  // Verify 6 periods map properly across all 24 hours
+  assertEqual(getGreetingPeriod(0).id, 'lateNight');
+  assertEqual(getGreetingPeriod(4).id, 'lateNight');
+  assertEqual(getGreetingPeriod(5).id, 'dawn');
+  assertEqual(getGreetingPeriod(7).id, 'dawn');
+  assertEqual(getGreetingPeriod(8).id, 'morning');
+  assertEqual(getGreetingPeriod(11).id, 'morning');
+  assertEqual(getGreetingPeriod(12).id, 'midday');
+  assertEqual(getGreetingPeriod(15).id, 'midday');
+  assertEqual(getGreetingPeriod(16).id, 'sunset');
+  assertEqual(getGreetingPeriod(19).id, 'sunset');
+  assertEqual(getGreetingPeriod(20).id, 'evening');
+  assertEqual(getGreetingPeriod(23).id, 'evening');
+
+  // Every period & language has matching plain/named sets without leaked placeholders
+  for (const lang of ['es', 'en']) {
+    for (const [periodId, bank] of Object.entries(GREETING_BANK[lang])) {
+      assert(bank.plain.length >= 4, `Expected >=4 plain greetings for ${lang}.${periodId}`);
+      assertEqual(bank.plain.length, bank.named.length, `Plain/named counts must match for ${lang}.${periodId}`);
+      for (const tpl of bank.named) {
+        assert(tpl.includes('{name}'), `Named greeting missing {name} placeholder in ${lang}.${periodId}: ${tpl}`);
+      }
+    }
+
+    for (let h = 0; h < 24; h++) {
+      const plain = getCreativeGreeting({ date: sampleDate, hour: h, userName: '', lang });
+      const named = getCreativeGreeting({ date: sampleDate, hour: h, userName: 'Kai', lang });
+      assert(plain.length > 0 && !plain.includes('{name}'), `Invalid plain greeting at ${lang} h=${h}`);
+      assert(named.includes('Kai') && !named.includes('{name}'), `Invalid named greeting at ${lang} h=${h}`);
+    }
+  }
+
+  // Deterministic synchronization across tabs opened during the same hour
+  const tabA = getCreativeGreeting({ date: sampleDate, hour: 21, lang: 'es' });
+  const tabB = getCreativeGreeting({ date: sameHourLaterMin, hour: 21, lang: 'es' });
+  assertEqual(tabA, tabB, 'All tabs opened during the same hour must show the exact same greeting');
+
+  // Rotation advances across consecutive hours within the same period and across days
+  const h20 = getCreativeGreeting({ date: sampleDate, hour: 20, lang: 'es' });
+  const h21 = getCreativeGreeting({ date: sampleDate, hour: 21, lang: 'es' });
+  const h22 = getCreativeGreeting({ date: sampleDate, hour: 22, lang: 'es' });
+  assert(h20 !== h21 && h21 !== h22 && h20 !== h22, 'Consecutive hours must rotate through distinct greetings');
+
+  const tomorrowH21 = getCreativeGreeting({ date: nextDaySameHour, hour: 21, lang: 'es' });
+  assert(h21 !== tomorrowH21, 'Same hour on the next day must rotate to a fresh greeting');
 });
 
 const DAILY_FOCUS_STORAGE_KEY_MOCK = 'unused_extra_key';

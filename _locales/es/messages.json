@@ -83,14 +83,35 @@
   "biomePopoverTitle": {
     "message": "Escenarios y fondos"
   },
+  "biomeShortcutHint": {
+    "message": "Alternar"
+  },
+  "biomeShortcutTitle": {
+    "message": "Pulsa B para alternar rápido entre escenarios"
+  },
   "biomeGroupAquatic": {
     "message": "Hábitats acuáticos"
+  },
+  "biomeGroupAquaticMeta": {
+    "message": "Fauna · Clima · Solar"
+  },
+  "biomeGroupPanoramic": {
+    "message": "Cosmos y horizontes"
+  },
+  "biomeGroupPanoramicMeta": {
+    "message": "Escenarios panorámicos"
   },
   "biomeGroupCosmos": {
     "message": "Cosmos y cielo nocturno"
   },
   "biomeGroupJapan": {
     "message": "Cultura japonesa"
+  },
+  "spaceControlsAria": {
+    "message": "Controles de espacio profundo"
+  },
+  "workspaceToolsAria": {
+    "message": "Herramientas de vista"
   },
   "biomePond": {
     "message": "Estanque"

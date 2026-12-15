@@ -83,14 +83,35 @@
   "biomePopoverTitle": {
     "message": "Scenes & backgrounds"
   },
+  "biomeShortcutHint": {
+    "message": "Switch"
+  },
+  "biomeShortcutTitle": {
+    "message": "Press B to quickly switch between scenes"
+  },
   "biomeGroupAquatic": {
     "message": "Aquatic habitats"
+  },
+  "biomeGroupAquaticMeta": {
+    "message": "Fauna · Weather · Solar"
+  },
+  "biomeGroupPanoramic": {
+    "message": "Cosmos & horizons"
+  },
+  "biomeGroupPanoramicMeta": {
+    "message": "Panoramic scenes"
   },
   "biomeGroupCosmos": {
     "message": "Cosmos & night sky"
   },
   "biomeGroupJapan": {
     "message": "Japanese culture"
+  },
+  "spaceControlsAria": {
+    "message": "Deep space controls"
+  },
+  "workspaceToolsAria": {
+    "message": "View tools"
   },
   "biomePond": {
     "message": "Pond"

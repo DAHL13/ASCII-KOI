@@ -28,6 +28,7 @@ import { createClockController } from './ui/clock-greeting.js';
 import { createBiomePopoverController } from './ui/biome-popover.js';
 import { createFaunaPopoverController } from './ui/fauna-popover.js';
 import { createSettingsModalController } from './ui/settings-modal.js';
+import { createTopBarAutoDimController } from './ui/topbar-autodim.js';
 import { createZenController } from './ui/zen-mode.js';
 
 const BIOME_CONFIG = {
@@ -82,6 +83,7 @@ export function initApp() {
   const controlFish = document.querySelector('.control-fish');
   const solarSelector = document.querySelector('.solar-selector');
   const controlToggles = document.querySelector('.control-toggles');
+  const controlSpace = document.querySelector('.control-space');
   const centerStage = document.getElementById('center-stage');
   const faunaBtn = document.getElementById('fauna-btn');
   const faunaBtnLabel = document.getElementById('fauna-btn-label');
@@ -93,6 +95,8 @@ export function initApp() {
   const spaceOptionsSection = document.getElementById('space-options-section');
   const spacePaletteButtons = Array.from(document.querySelectorAll('.space-palette-btn'));
   const spaceSpeedButtons = Array.from(document.querySelectorAll('.space-speed-btn'));
+  const spaceBarPaletteButtons = Array.from(document.querySelectorAll('.space-bar-palette-btn'));
+  const spaceBarSpeedButtons = Array.from(document.querySelectorAll('.space-bar-speed-btn'));
   const speciesCards = Array.from(document.querySelectorAll('.species-card'));
   const faunaPresets = Array.from(document.querySelectorAll('.fauna-preset-btn'));
   const fireflyModeButtons = Array.from(document.querySelectorAll('.firefly-mode-btn'));
@@ -180,6 +184,7 @@ export function initApp() {
   let pomodoro = null;
   let faunaCtrl = null;
   let biomeCtrl = null;
+  let topBarDimCtrl = null;
   let settingsCtrl = null;
   let smartSearch = null;
 
@@ -240,12 +245,14 @@ export function initApp() {
     if (controlFish) controlFish.inert = zen || modal || nonAquatic;
     if (solarSelector) solarSelector.inert = zen || modal || nonAquatic;
     if (controlToggles) controlToggles.inert = zen || modal || nonAquatic;
+    if (controlSpace) controlSpace.inert = zen || modal || prefs.biome !== 'space';
     centerStage.inert = zen || modal;
     stonesDock.inert = zen || !prefs.stonesVisible || modal;
     pomoWidget.inert = zen || !prefs.pomodoroVisible || modal;
     faunaPopover.inert = zen || !faunaCtrl || !faunaCtrl.isOpen() || modal;
     if (biomePopover) biomePopover.inert = zen || !biomeCtrl || !biomeCtrl.isOpen() || modal;
     zenExitBtn.inert = !zen || modal;
+    if (topBarDimCtrl) topBarDimCtrl.sync();
   }
 
   function syncObstacles() {
@@ -413,6 +420,7 @@ export function initApp() {
 
     syncEnvFlags();
     syncInertStates();
+    if (topBarDimCtrl && !isInitializing) topBarDimCtrl.wake();
     persistPrefs();
   }
 
@@ -446,6 +454,7 @@ export function initApp() {
     prefs.rainEnabled = Boolean(enabled);
     ecosystem.setRainEnabled(prefs.rainEnabled);
     rainBtn.setAttribute('aria-pressed', String(prefs.rainEnabled));
+    if (topBarDimCtrl && !isInitializing) topBarDimCtrl.wake();
     persistPrefs();
   }
 
@@ -555,6 +564,8 @@ export function initApp() {
     spaceOptionsSection,
     spacePaletteButtons,
     spaceSpeedButtons,
+    spaceBarPaletteButtons,
+    spaceBarSpeedButtons,
     onSelectBiome: (biome) => {
       if (biome === prefs.biome) return;
       if (!isNonAquaticBiome(biome)) {
@@ -568,6 +579,18 @@ export function initApp() {
       if (open && faunaCtrl) faunaCtrl.setOpen(false);
     },
     onInertSync: syncInertStates
+  });
+
+  topBarDimCtrl = createTopBarAutoDimController({
+    topBar,
+    shouldStayAwake: () =>
+      Boolean(
+        (faunaCtrl && faunaCtrl.isOpen()) ||
+        (biomeCtrl && biomeCtrl.isOpen()) ||
+        stoneModalOpen ||
+        settingsModalOpen
+      ),
+    isZenMode: () => Boolean(prefs.zenMode)
   });
 
   const riverStones = new RiverStonesManager({
@@ -775,6 +798,7 @@ export function initApp() {
     if (e.isPrimary === false) return;
     engine.onMouseMove(e.clientX, e.clientY);
     zenCtrl.handlePointerMove(e);
+    if (topBarDimCtrl) topBarDimCtrl.handlePointerMove(e);
   };
   const onPointerUp = (e) => {
     if (e.pointerType === 'touch') engine.onMouseLeave();
@@ -863,6 +887,7 @@ export function initApp() {
       zenCtrl.destroy();
       faunaCtrl.destroy();
       if (biomeCtrl) biomeCtrl.destroy();
+      if (topBarDimCtrl) topBarDimCtrl.destroy();
       riverStones.destroy();
       pomodoro.destroy();
     }

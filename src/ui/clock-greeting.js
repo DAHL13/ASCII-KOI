@@ -1,11 +1,6 @@
-import { getUiLocale, t } from '../core/i18n.js';
+import { getShortLang, getUiLocale } from '../core/i18n.js';
 import { loadDailyFocus, saveDailyFocus } from '../core/storage.js';
-
-function getBaseGreeting(hour) {
-  if (hour >= 5 && hour < 12) return t('greetingMorning');
-  if (hour >= 12 && hour < 20) return t('greetingAfternoon');
-  return t('greetingEvening');
-}
+import { getCreativeGreeting } from './greetings.js';
 
 export function createClockController(options) {
   const {
@@ -21,6 +16,7 @@ export function createClockController(options) {
   let userName = '';
   let showDailyFocus = true;
   let lastClockKey = '';
+  let lastGreetingText = '';
   let timerId = null;
   let saveDebounceId = null;
 
@@ -39,6 +35,7 @@ export function createClockController(options) {
     const minutes = String(now.getMinutes()).padStart(2, '0');
     const hoursStr = String(hours).padStart(2, '0');
     const locale = getUiLocale();
+    const lang = getShortLang();
     const key = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${hoursStr}-${minutes}-${clockFormat}-${userName}-${locale}`;
     if (!force && key === lastClockKey) return;
     lastClockKey = key;
@@ -46,8 +43,16 @@ export function createClockController(options) {
     clockEl.textContent = formatClockText(hours, minutes);
     clockEl.setAttribute('datetime', `${hoursStr}:${minutes}`);
 
-    const baseGreeting = getBaseGreeting(hours);
-    greetingEl.textContent = userName ? t('greetingWithName', [baseGreeting, userName]) : baseGreeting;
+    const nextGreeting = getCreativeGreeting({
+      date: now,
+      hour: hours,
+      userName,
+      lang
+    });
+    if (nextGreeting !== lastGreetingText) {
+      lastGreetingText = nextGreeting;
+      greetingEl.textContent = nextGreeting;
+    }
 
     try {
       dateLabelEl.textContent = now.toLocaleDateString(locale, {

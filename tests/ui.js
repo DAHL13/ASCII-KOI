@@ -481,6 +481,82 @@ async function main() {
     );
   });
 
+  await check('Top bar spatial stability, Space quick controls sync, and popover focus/anchoring', () => {
+    const biomeBtn = document.getElementById('biome-btn');
+    const biomePopover = document.getElementById('biome-popover');
+    const settingsBtn = document.getElementById('settings-btn');
+    const stonesBtn = document.getElementById('stones-toggle-btn');
+    const controlSpace = document.querySelector('.control-space');
+
+    // Establish baseline anchor positions in Pond
+    document.querySelector('#biome-popover .biome-btn[data-biome="pond"]').click();
+    const baseBiomeLeft = Math.round(biomeBtn.getBoundingClientRect().left);
+    const baseSettingsRight = Math.round(settingsBtn.getBoundingClientRect().right);
+    const baseStonesLeft = Math.round(stonesBtn.getBoundingClientRect().left);
+    assertEqual(controlSpace.inert, true, 'Space quick controls must be inert in Pond');
+
+    for (const biome of ['ocean', 'reef', 'winter', 'space', 'aurora', 'wave', 'pond']) {
+      document.querySelector(`#biome-popover .biome-btn[data-biome="${biome}"]`).click();
+      const biomeLeft = Math.round(biomeBtn.getBoundingClientRect().left);
+      const settingsRight = Math.round(settingsBtn.getBoundingClientRect().right);
+      const stonesLeft = Math.round(stonesBtn.getBoundingClientRect().left);
+      assert(
+        Math.abs(biomeLeft - baseBiomeLeft) <= 1,
+        `#biome-btn jumped horizontally in ${biome}: left=${biomeLeft} vs base=${baseBiomeLeft}`
+      );
+      if (window.innerWidth >= 960) {
+        assert(
+          Math.abs(settingsRight - baseSettingsRight) <= 1,
+          `#settings-btn shifted in ${biome}: right=${settingsRight} vs base=${baseSettingsRight}`
+        );
+        assert(
+          Math.abs(stonesLeft - baseStonesLeft) <= 1,
+          `#stones-toggle-btn shifted in ${biome}: left=${stonesLeft} vs base=${baseStonesLeft}`
+        );
+      }
+      assertEqual(controlSpace.inert, biome !== 'space', `controlSpace.inert mismatch for ${biome}`);
+    }
+
+    // Space quick-bar syncs bidirectionally with popover chips
+    document.querySelector('#biome-popover .biome-btn[data-biome="space"]').click();
+    document.querySelector('.space-bar-palette-btn[data-space-bar-palette="violet"]').click();
+    assertEqual(document.documentElement.getAttribute('data-space-palette'), 'violet');
+    assertEqual(
+      document.querySelector('.space-palette-btn[data-space-palette="violet"]').getAttribute('aria-pressed'),
+      'true',
+      'Popover palette chip must sync with top bar selection'
+    );
+    document.querySelector('.space-bar-speed-btn[data-space-bar-speed="2"]').click();
+    assertEqual(
+      document.querySelector('.space-speed-btn[data-space-speed="2"]').getAttribute('aria-pressed'),
+      'true',
+      'Popover orbit speed chip must sync with top bar selection'
+    );
+
+    // Mouse click opens popover without ghost-focusing Estanque; keyboard focuses active scene
+    biomeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    assertEqual(biomePopover.hidden, false);
+    assertEqual(document.activeElement, biomePopover, 'Pointer click must focus popover container, not Estanque');
+    const popRect = biomePopover.getBoundingClientRect();
+    assert(popRect.left >= 11, `Popover left out of viewport bounds: ${popRect.left}`);
+    assert(popRect.right <= window.innerWidth - 11, `Popover right out of viewport bounds: ${popRect.right}`);
+    biomeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    assertEqual(biomePopover.hidden, true);
+
+    biomeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    assertEqual(
+      document.activeElement,
+      document.querySelector('#biome-popover .biome-btn[data-biome="space"]'),
+      'Keyboard open must focus the currently active biome button'
+    );
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assertEqual(biomePopover.hidden, true);
+    assertEqual(document.activeElement, biomeBtn);
+
+    // Restore pond
+    document.querySelector('#biome-popover .biome-btn[data-biome="pond"]').click();
+  });
+
   let passed = 0;
   let failed = 0;
   for (const r of results) {

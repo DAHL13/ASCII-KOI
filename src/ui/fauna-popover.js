@@ -1,5 +1,16 @@
 import { t } from '../core/i18n.js';
 
+const PRESET_SPECIES = {
+  koi: { koi: true, turtle: false, whaleShark: false, hammerhead: false, mantaRay: false, giantCarp: false },
+  ocean: { koi: false, turtle: true, whaleShark: true, hammerhead: true, mantaRay: true, giantCarp: false },
+  reef: { koi: false, turtle: true, whaleShark: false, hammerhead: false, mantaRay: true, giantCarp: false },
+  all: { koi: true, turtle: true, whaleShark: true, hammerhead: true, mantaRay: true, giantCarp: true }
+};
+
+function matchesPreset(species, presetObj) {
+  return Object.keys(presetObj).every((key) => Boolean(species[key]) === presetObj[key]);
+}
+
 export function createFaunaPopoverController(options) {
   const {
     faunaBtn,
@@ -30,6 +41,18 @@ export function createFaunaPopoverController(options) {
     mantaRay: t('speciesMantaShort'),
     giantCarp: t('speciesCarpShort')
   };
+
+  function positionPopover() {
+    if (faunaPopover.hidden) return;
+    const margin = 12;
+    const triggerRect = faunaBtn.getBoundingClientRect();
+    const popWidth = faunaPopover.offsetWidth || Math.min(520, window.innerWidth - margin * 2);
+    const maxLeft = Math.max(margin, window.innerWidth - popWidth - margin);
+    const left = Math.round(Math.max(margin, Math.min(triggerRect.left, maxLeft)));
+    const top = Math.round(Math.max(52, triggerRect.bottom + 10));
+    faunaPopover.style.left = `${left}px`;
+    faunaPopover.style.top = `${top}px`;
+  }
 
   function syncFishCountAccessibility() {
     const prefs = getPrefs();
@@ -68,6 +91,13 @@ export function createFaunaPopoverController(options) {
       card.setAttribute('aria-pressed', String(active));
     });
 
+    faunaPresets.forEach((btn) => {
+      const presetObj = PRESET_SPECIES[btn.dataset.preset];
+      const active = presetObj ? matchesPreset(prefs.species, presetObj) : false;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
     fireflyModeButtons.forEach((btn) => {
       const active = btn.dataset.fireflies === prefs.firefliesMode;
       btn.classList.toggle('is-active', active);
@@ -85,16 +115,23 @@ export function createFaunaPopoverController(options) {
     updateFaunaTriggerLabel();
   }
 
-  function setOpen(open, restoreFocus = false) {
+  function setOpen(open, restoreFocus = false, viaKeyboard = false) {
     faunaPopover.hidden = !open;
     faunaBtn.setAttribute('aria-expanded', String(open));
-    if (open && onOpenChange) {
-      onOpenChange(true);
+    if (open) {
+      positionPopover();
+      if (onOpenChange) {
+        onOpenChange(true);
+      }
     }
     onInertSync();
     if (open) {
-      const firstControl = faunaPopover.querySelector('button');
-      if (firstControl) firstControl.focus();
+      if (viaKeyboard) {
+        const firstControl = faunaPopover.querySelector('button');
+        if (firstControl) firstControl.focus();
+      } else {
+        faunaPopover.focus({ preventScroll: true });
+      }
     } else if (restoreFocus) {
       faunaBtn.focus();
     }
@@ -102,7 +139,8 @@ export function createFaunaPopoverController(options) {
 
   faunaBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    setOpen(faunaPopover.hidden);
+    const viaKeyboard = e.detail === 0;
+    setOpen(faunaPopover.hidden, false, viaKeyboard);
   });
 
   speciesCards.forEach((card) => {
@@ -115,43 +153,9 @@ export function createFaunaPopoverController(options) {
 
   faunaPresets.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const preset = btn.dataset.preset;
-      if (preset === 'koi') {
-        onSpeciesChange({
-          koi: true,
-          turtle: false,
-          whaleShark: false,
-          hammerhead: false,
-          mantaRay: false,
-          giantCarp: false
-        });
-      } else if (preset === 'ocean') {
-        onSpeciesChange({
-          koi: false,
-          turtle: true,
-          whaleShark: true,
-          hammerhead: true,
-          mantaRay: true,
-          giantCarp: false
-        });
-      } else if (preset === 'reef') {
-        onSpeciesChange({
-          koi: false,
-          turtle: true,
-          whaleShark: false,
-          hammerhead: false,
-          mantaRay: true,
-          giantCarp: false
-        });
-      } else if (preset === 'all') {
-        onSpeciesChange({
-          koi: true,
-          turtle: true,
-          whaleShark: true,
-          hammerhead: true,
-          mantaRay: true,
-          giantCarp: true
-        });
+      const presetObj = PRESET_SPECIES[btn.dataset.preset];
+      if (presetObj) {
+        onSpeciesChange({ ...presetObj });
       }
     });
   });
@@ -180,7 +184,11 @@ export function createFaunaPopoverController(options) {
       setOpen(false);
     }
   };
+  const onResize = () => {
+    if (!faunaPopover.hidden) positionPopover();
+  };
   document.addEventListener('click', onDocClick);
+  window.addEventListener('resize', onResize);
 
   return {
     setOpen,
@@ -190,6 +198,7 @@ export function createFaunaPopoverController(options) {
     updateFaunaTriggerLabel,
     destroy() {
       document.removeEventListener('click', onDocClick);
+      window.removeEventListener('resize', onResize);
     }
   };
 }

@@ -2,10 +2,11 @@
 .fauna-trigger-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   background: rgba(255, 255, 255, 0.07);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -15,7 +16,7 @@
   letter-spacing: -0.12px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .fauna-trigger-btn:hover {
@@ -24,15 +25,17 @@
 }
 
 .fauna-trigger-btn[aria-expanded="true"] {
-  background: var(--accent-soft);
+  background: rgba(41, 151, 255, 0.22);
   border-color: var(--border-glass-focus);
-  color: var(--color-primary-on-dark);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 2px rgba(41, 151, 255, 0.16);
 }
 
 .chevron-icon {
   width: 12px;
   height: 12px;
   opacity: 0.72;
+  flex-shrink: 0;
   transition: transform 0.2s ease;
 }
 
@@ -40,31 +43,48 @@
   transform: rotate(180deg);
 }
 
-.fauna-popover {
+/* --- Shared Popover Sheet Foundation (Trigger-Anchored) --- */
+.fauna-popover,
+.biome-popover {
   position: fixed;
-  top: 56px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 54px;
+  left: 20px;
   z-index: 26;
-  width: min(468px, calc(100vw - 24px));
-  max-height: calc(100vh - 82px);
+  max-height: calc(100vh - 76px);
   overflow-y: auto;
   padding: 20px;
   border-radius: 22px;
   background: var(--surface-sheet);
   border: 1px solid var(--border-glass-rim);
-  backdrop-filter: blur(40px) saturate(200%);
-  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  backdrop-filter: blur(42px) saturate(200%);
+  -webkit-backdrop-filter: blur(42px) saturate(200%);
   box-shadow: var(--shadow-sheet), var(--specular-top-strong);
   display: flex;
   flex-direction: column;
   gap: 16px;
+  transform-origin: top left;
   animation: applePopoverIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fauna-popover:focus,
+.biome-popover:focus {
+  outline: none;
+}
+
+.fauna-popover {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.biome-popover {
+  width: min(564px, calc(100vw - 24px));
 }
 
 .fauna-popover[hidden],
 html[data-zen="true"] .fauna-popover,
-body.zen-mode .fauna-popover {
+body.zen-mode .fauna-popover,
+.biome-popover[hidden],
+html[data-zen="true"] .biome-popover,
+body.zen-mode .biome-popover {
   display: none;
 }
 
@@ -72,20 +92,53 @@ body.zen-mode .fauna-popover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .fauna-popover-title {
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 600;
-  letter-spacing: -0.22px;
+  letter-spacing: -0.24px;
   color: var(--text-primary);
 }
 
+.popover-shortcut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.popover-shortcut-badge kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-primary);
+}
+
+/* --- Fauna Popover Presets & Species Cards --- */
 .fauna-presets {
   display: flex;
   gap: 4px;
+  flex-wrap: wrap;
 }
 
 .fauna-preset-btn {
@@ -108,10 +161,16 @@ body.zen-mode .fauna-popover {
   border-color: rgba(255, 255, 255, 0.22);
 }
 
+.fauna-preset-btn.is-active {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  border-color: rgba(41, 151, 255, 0.45);
+}
+
 .fauna-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 9px;
 }
 
 .species-card {
@@ -119,15 +178,20 @@ body.zen-mode .fauna-popover {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 12px 34px 12px 13px;
-  border-radius: 14px;
+  padding: 11px 36px 11px 11px;
+  border-radius: 15px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: var(--surface-tile);
   color: var(--text-secondary);
   font-family: var(--font-sans);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.15s ease;
 }
 
 .species-card:hover {
@@ -136,10 +200,15 @@ body.zen-mode .fauna-popover {
   color: var(--text-primary);
 }
 
+.species-card:active,
+.biome-popover .biome-btn:active {
+  transform: scale(0.985);
+}
+
 .species-card.is-active {
-  background: rgba(0, 113, 227, 0.16);
+  background: rgba(0, 113, 227, 0.15);
   border-color: var(--color-primary-on-dark);
-  box-shadow: 0 0 0 2px rgba(41, 151, 255, 0.16);
+  box-shadow: 0 0 0 1px rgba(41, 151, 255, 0.22);
   color: var(--text-primary);
 }
 
@@ -161,44 +230,62 @@ body.zen-mode .fauna-popover {
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .species-swatch {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   flex-shrink: 0;
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.30),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    inset 0 1px 1px rgba(255, 255, 255, 0.32),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 3px 10px rgba(0, 0, 0, 0.24);
+}
+
+.fauna-fireflies-label .species-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: 0 0 10px rgba(190, 242, 100, 0.35);
 }
 
 .swatch-koi {
-  background: linear-gradient(135deg, #ffffff 45%, #ff3b2f 55%);
+  background:
+    radial-gradient(circle at 28% 28%, rgba(255, 255, 255, 0.92), transparent 52%),
+    linear-gradient(135deg, #f8fafc 22%, #ff453a 74%, #991b1b 100%);
 }
 
 .swatch-turtle {
-  background: linear-gradient(135deg, #2d6a4f 45%, #e9c46a 65%);
+  background:
+    radial-gradient(circle at 30% 30%, rgba(233, 196, 106, 0.65), transparent 56%),
+    linear-gradient(135deg, #1b4332 10%, #2d6a4f 52%, #e9c46a 100%);
 }
 
 .swatch-whale {
-  background: linear-gradient(135deg, #2c5364 45%, #e0f4ff 70%);
+  background:
+    radial-gradient(circle at 34% 34%, rgba(224, 244, 255, 0.72) 0 14%, transparent 15%),
+    radial-gradient(circle at 64% 48%, rgba(224, 244, 255, 0.58) 0 10%, transparent 11%),
+    linear-gradient(135deg, #163242 15%, #2c5364 58%, #93c5fd 100%);
 }
 
 .swatch-hammer {
-  background: linear-gradient(135deg, #64748b 40%, #cbd5e1 70%);
+  background: linear-gradient(135deg, #334155 15%, #64748b 55%, #e2e8f0 100%);
 }
 
 .swatch-manta {
-  background: linear-gradient(135deg, #1e293b 35%, #94a3b8 75%);
+  background: linear-gradient(135deg, #0f172a 15%, #334155 55%, #94a3b8 100%);
 }
 
 .swatch-carp {
-  background: linear-gradient(135deg, #f59e0b 40%, #fde047 75%);
+  background:
+    radial-gradient(circle at 32% 28%, rgba(254, 240, 138, 0.85), transparent 55%),
+    linear-gradient(135deg, #d97706 10%, #f59e0b 52%, #fde047 100%);
 }
 
 .swatch-firefly {
-  background: radial-gradient(circle, #fde047 20%, #bef264 75%);
+  background: radial-gradient(circle, #fef08a 20%, #bef264 75%);
 }
 
 .species-info {
@@ -211,25 +298,29 @@ body.zen-mode .fauna-popover {
 .species-name {
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.25;
   letter-spacing: -0.14px;
-  color: inherit;
+  color: var(--text-primary);
 }
 
 .species-desc {
   font-size: 11.5px;
-  letter-spacing: -0.1px;
+  line-height: 1.32;
+  letter-spacing: -0.08px;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-wrap: balance;
 }
 
+/* --- Fauna Inset Sections --- */
 .fauna-env-section {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-glass);
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: var(--surface-inset-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .env-chips {
@@ -254,13 +345,14 @@ body.zen-mode .fauna-popover {
 
 .env-chip:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.13);
 }
 
 .env-chip.is-active {
   color: var(--color-on-primary);
   background: var(--accent-solid);
   border-color: transparent;
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.28);
 }
 
 .fauna-fireflies-row {
@@ -268,8 +360,10 @@ body.zen-mode .fauna-popover {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-glass);
+  padding: 11px 14px;
+  border-radius: 15px;
+  background: var(--surface-inset-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .fauna-fireflies-label {
@@ -288,6 +382,7 @@ body.zen-mode .fauna-popover {
   padding: 2px;
   border-radius: var(--radius-pill);
   background: var(--surface-seg-track);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .firefly-mode-btn {
@@ -311,57 +406,47 @@ body.zen-mode .fauna-popover {
 .firefly-mode-btn.is-active {
   color: var(--text-primary);
   background: var(--surface-seg-thumb);
-  border-color: transparent;
+  border-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
-/* --- Background / Biome Selector Popover --- */
-.biome-popover {
-  position: fixed;
-  top: 56px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 26;
-  width: min(504px, calc(100vw - 24px));
-  max-height: calc(100vh - 82px);
-  overflow-y: auto;
-  padding: 20px;
-  border-radius: 22px;
-  background: var(--surface-sheet);
-  border: 1px solid var(--border-glass-rim);
-  backdrop-filter: blur(40px) saturate(200%);
-  -webkit-backdrop-filter: blur(40px) saturate(200%);
-  box-shadow: var(--shadow-sheet), var(--specular-top-strong);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  animation: applePopoverIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.biome-popover[hidden],
-html[data-zen="true"] .biome-popover,
-body.zen-mode .biome-popover {
-  display: none;
-}
-
+/* --- Background / Scene Selector Popover --- */
 .biome-group {
   display: flex;
   flex-direction: column;
+  gap: 9px;
+}
+
+.biome-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
 }
 
 .biome-group-label {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.055em;
   text-transform: uppercase;
   color: var(--text-muted);
+}
+
+.biome-group-meta {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.05px;
+  color: rgba(255, 255, 255, 0.42);
 }
 
 .biome-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 9px;
+}
+
+.biome-grid-panoramic {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .biome-popover .biome-btn {
@@ -369,10 +454,10 @@ body.zen-mode .biome-popover {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 11px;
+  gap: 12px;
   width: 100%;
-  padding: 12px 34px 12px 13px;
-  border-radius: 14px;
+  padding: 11px 36px 11px 11px;
+  border-radius: 15px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: var(--surface-tile);
   color: var(--text-secondary);
@@ -380,7 +465,12 @@ body.zen-mode .biome-popover {
   text-align: left;
   cursor: pointer;
   white-space: normal;
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.15s ease;
 }
 
 .biome-popover .biome-btn:hover {
@@ -390,27 +480,196 @@ body.zen-mode .biome-popover {
 }
 
 .biome-popover .biome-btn.is-active {
-  background: rgba(0, 113, 227, 0.16);
+  background: rgba(0, 113, 227, 0.15);
   border-color: var(--color-primary-on-dark);
-  box-shadow: 0 0 0 2px rgba(41, 151, 255, 0.16);
+  box-shadow: 0 0 0 1px rgba(41, 151, 255, 0.22);
   color: var(--text-primary);
 }
 
-.biome-card-wave {
-  grid-column: 1 / -1;
+/* --- Aquatic Miniature Scene Art Tiles --- */
+.biome-thumb {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(0, 0, 0, 0.30);
 }
 
-.biome-popover .species-swatch {
-  width: 18px;
-  height: 18px;
+.biome-thumb-pond {
+  background:
+    radial-gradient(circle at 72% 28%, rgba(190, 242, 100, 0.72) 0 10%, transparent 28%),
+    radial-gradient(circle at 30% 72%, rgba(82, 183, 136, 0.75) 0 22%, transparent 48%),
+    linear-gradient(145deg, #071928 0%, #103b4d 58%, #227c70 100%);
 }
 
+.biome-thumb-ocean {
+  background:
+    radial-gradient(circle at 76% 30%, rgba(0, 245, 212, 0.65) 0 14%, transparent 44%),
+    radial-gradient(circle at 26% 74%, rgba(56, 189, 248, 0.52) 0 18%, transparent 50%),
+    linear-gradient(145deg, #041325 0%, #093556 54%, #0284c7 100%);
+}
+
+.biome-thumb-reef {
+  background:
+    radial-gradient(circle at 74% 72%, rgba(251, 113, 133, 0.85) 0 20%, transparent 52%),
+    radial-gradient(circle at 28% 28%, rgba(45, 212, 191, 0.72) 0 18%, transparent 52%),
+    linear-gradient(145deg, #0b2d3b 0%, #1a4d57 52%, #7c2d4a 100%);
+}
+
+.biome-thumb-winter {
+  background:
+    radial-gradient(circle at 28% 26%, rgba(248, 250, 252, 0.90) 0 12%, transparent 32%),
+    radial-gradient(circle at 72% 62%, rgba(186, 230, 253, 0.62) 0 18%, transparent 46%),
+    linear-gradient(145deg, #0f1f38 0%, #244a75 56%, #bae6fd 100%);
+}
+
+/* --- Panoramic Scenic Showcase Cards (3-Column Balanced Gallery) --- */
+.biome-popover .biome-card-panoramic {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 8px 8px 11px;
+  border-radius: 16px;
+}
+
+.biome-popover .biome-card-panoramic.is-active::after {
+  top: 14px;
+  right: 14px;
+  transform: none;
+}
+
+.biome-popover .biome-card-panoramic .species-info {
+  padding: 0 3px;
+  gap: 3px;
+}
+
+.biome-popover .biome-card-panoramic .species-name {
+  font-size: 12.5px;
+  line-height: 1.24;
+}
+
+.biome-popover .biome-card-panoramic .species-desc {
+  font-size: 11px;
+  line-height: 1.32;
+}
+
+.biome-preview {
+  position: relative;
+  width: 100%;
+  height: 58px;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.biome-preview-glyphs {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.62);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+}
+
+.biome-preview-space {
+  background:
+    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
+    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
+    radial-gradient(circle at 74% 78%, rgba(255, 255, 255, 0.35) 0 1px, transparent 2px),
+    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(251, 191, 36, 0.58) 0%, rgba(217, 119, 6, 0.24) 48%, transparent 74%),
+    linear-gradient(180deg, #030308 0%, #0d0704 100%);
+}
+
+.biome-preview-ring {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #020205;
+  box-shadow:
+    0 0 0 2px rgba(251, 191, 36, 0.85),
+    0 0 14px rgba(251, 191, 36, 0.65);
+  z-index: 1;
+}
+
+html[data-space-palette="quasar"] .biome-preview-space {
+  background:
+    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
+    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
+    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(56, 189, 248, 0.62) 0%, rgba(29, 78, 216, 0.26) 48%, transparent 74%),
+    linear-gradient(180deg, #020510 0%, #050f24 100%);
+}
+
+html[data-space-palette="quasar"] .biome-preview-ring {
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.90),
+    0 0 14px rgba(56, 189, 248, 0.70);
+}
+
+html[data-space-palette="violet"] .biome-preview-space {
+  background:
+    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
+    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
+    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(192, 132, 252, 0.62) 0%, rgba(109, 40, 217, 0.28) 48%, transparent 74%),
+    linear-gradient(180deg, #05020d 0%, #140826 100%);
+}
+
+html[data-space-palette="violet"] .biome-preview-ring {
+  box-shadow:
+    0 0 0 2px rgba(192, 132, 252, 0.90),
+    0 0 14px rgba(192, 132, 252, 0.70);
+}
+
+.biome-preview-space .biome-preview-glyphs {
+  color: rgba(255, 244, 214, 0.78);
+}
+
+.biome-preview-aurora {
+  background:
+    linear-gradient(175deg, transparent 58%, #040b16 66%, #020610 100%),
+    radial-gradient(ellipse 52% 95% at 32% 36%, rgba(52, 211, 153, 0.72) 0%, transparent 65%),
+    radial-gradient(ellipse 48% 90% at 68% 30%, rgba(167, 139, 250, 0.62) 0%, transparent 66%),
+    radial-gradient(ellipse 40% 70% at 52% 42%, rgba(34, 211, 238, 0.52) 0%, transparent 62%),
+    linear-gradient(180deg, #03091a 0%, #07192d 100%);
+}
+
+.biome-preview-aurora .biome-preview-glyphs {
+  color: rgba(167, 243, 208, 0.85);
+}
+
+.biome-preview-wave {
+  background:
+    radial-gradient(circle at 76% 62%, rgba(232, 213, 181, 0.55) 0 12%, transparent 32%),
+    radial-gradient(ellipse 66% 52% at 34% 46%, rgba(240, 249, 255, 0.72) 0%, rgba(46, 111, 179, 0.58) 38%, transparent 72%),
+    linear-gradient(160deg, #07152b 0%, #13396e 48%, #1e4f8f 76%, #0b2042 100%);
+}
+
+.biome-preview-wave .biome-preview-glyphs {
+  color: rgba(240, 249, 255, 0.86);
+}
+
+/* --- Space Options Inset Section (Harmonized Segmented Controls) --- */
 .space-options-section {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-glass);
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: var(--surface-inset-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .space-options-section[hidden] {
@@ -421,21 +680,25 @@ body.zen-mode .biome-popover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .space-option-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   letter-spacing: -0.12px;
   color: var(--text-secondary);
 }
 
-.space-chip-group {
+.space-seg-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-seg-track);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   flex-wrap: wrap;
 }
 
@@ -443,28 +706,28 @@ body.zen-mode .biome-popover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 11px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: -0.12px;
+  letter-spacing: -0.1px;
   cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 .space-chip:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.12);
 }
 
 .space-chip.is-active {
-  color: var(--color-on-primary);
-  background: var(--accent-solid);
-  border-color: transparent;
+  color: var(--text-primary);
+  background: var(--surface-seg-thumb);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .palette-dot {

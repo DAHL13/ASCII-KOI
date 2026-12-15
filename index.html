@@ -30,6 +30,20 @@
 
   <header class="top-bar" id="top-bar" aria-label="Controles del estanque" data-i18n-aria-label="controlsAria">
     <div class="control-pill">
+      <div class="control-group biome-selector">
+        <button type="button" id="biome-btn" class="biome-trigger-btn" aria-expanded="false" aria-controls="biome-popover" title="Cambiar fondo y ecosistema" data-i18n-title="biomeBtnTitle">
+          <span class="biome-trigger-main">
+            <span id="biome-btn-swatch" class="swatch swatch-pond" aria-hidden="true"></span>
+            <span id="biome-btn-label" data-i18n="biomePond">Estanque</span>
+          </span>
+          <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+      </div>
+
+      <span class="pill-divider pill-divider-scene" aria-hidden="true"></span>
+
       <div class="control-group control-fish" title="Cantidad de fauna en el estanque" data-i18n-title="fishTitle">
         <button type="button" id="fauna-btn" class="fauna-trigger-btn" aria-expanded="false" aria-controls="fauna-popover" title="Elegir especies y luciérnagas" data-i18n-title="faunaBtnTitle">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -42,18 +56,20 @@
             <path d="m6 9 6 6 6-6" />
           </svg>
         </button>
-        <input
-          id="fish-count"
-          class="range-slider"
-          type="range"
-          min="5"
-          max="25"
-          step="1"
-          value="12"
-          aria-label="Densidad de fauna"
-          data-i18n-aria-label="fishSliderAria"
-        >
-        <span id="fish-count-value" class="count-badge">12</span>
+        <div class="fish-density-wrap">
+          <input
+            id="fish-count"
+            class="range-slider"
+            type="range"
+            min="5"
+            max="25"
+            step="1"
+            value="12"
+            aria-label="Densidad de fauna"
+            data-i18n-aria-label="fishSliderAria"
+          >
+          <span id="fish-count-value" class="count-badge">12</span>
+        </div>
       </div>
 
       <span class="pill-divider pill-divider-fish" aria-hidden="true"></span>
@@ -78,18 +94,6 @@
 
       <span class="pill-divider pill-divider-solar" aria-hidden="true"></span>
 
-      <div class="control-group biome-selector">
-        <button type="button" id="biome-btn" class="biome-trigger-btn" aria-expanded="false" aria-controls="biome-popover" title="Cambiar fondo y ecosistema" data-i18n-title="biomeBtnTitle">
-          <span id="biome-btn-swatch" class="swatch swatch-pond" aria-hidden="true"></span>
-          <span id="biome-btn-label" data-i18n="biomePond">Estanque</span>
-          <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </button>
-      </div>
-
-      <span class="pill-divider" aria-hidden="true"></span>
-
       <div class="control-group control-toggles">
         <button type="button" id="rain-btn" class="toggle-btn" aria-pressed="false" title="Activar o desactivar lluvia suave (R)" data-i18n-title="rainBtnTitle">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -100,7 +104,29 @@
         </button>
       </div>
 
-      <span class="pill-divider pill-divider-rain" aria-hidden="true"></span>
+      <div class="control-group control-space" role="group" aria-label="Controles de espacio profundo" data-i18n-aria-label="spaceControlsAria">
+        <div class="topbar-seg-group space-bar-palette" role="group" aria-label="Paleta del agujero negro" data-i18n-aria-label="spacePaletteGroupAria">
+          <button type="button" class="topbar-seg-btn space-bar-palette-btn is-active" data-space-bar-palette="gold" aria-pressed="true">
+            <span class="palette-dot palette-dot-gold" aria-hidden="true"></span>
+            <span data-i18n="spacePaletteGold">Dorado</span>
+          </button>
+          <button type="button" class="topbar-seg-btn space-bar-palette-btn" data-space-bar-palette="quasar" aria-pressed="false">
+            <span class="palette-dot palette-dot-quasar" aria-hidden="true"></span>
+            <span data-i18n="spacePaletteQuasar">Quásar</span>
+          </button>
+          <button type="button" class="topbar-seg-btn space-bar-palette-btn" data-space-bar-palette="violet" aria-pressed="false">
+            <span class="palette-dot palette-dot-violet" aria-hidden="true"></span>
+            <span data-i18n="spacePaletteViolet">Violeta</span>
+          </button>
+        </div>
+        <span class="pill-divider pill-divider-space-inner" aria-hidden="true"></span>
+        <div class="topbar-seg-group space-bar-speed" role="group" aria-label="Velocidad orbital" data-i18n-aria-label="spaceOrbitGroupAria">
+          <button type="button" class="topbar-seg-btn space-bar-speed-btn" data-space-bar-speed="0" aria-pressed="false" data-i18n="spaceOrbitPause">Pausa</button>
+          <button type="button" class="topbar-seg-btn space-bar-speed-btn" data-space-bar-speed="0.5" aria-pressed="false" data-i18n="spaceOrbitSlow">0.5×</button>
+          <button type="button" class="topbar-seg-btn space-bar-speed-btn is-active" data-space-bar-speed="1" aria-pressed="true" data-i18n="spaceOrbitNormal">1×</button>
+          <button type="button" class="topbar-seg-btn space-bar-speed-btn" data-space-bar-speed="2" aria-pressed="false" data-i18n="spaceOrbitFast">2×</button>
+        </div>
+      </div>
 
       <div class="control-group control-actions">
         <button type="button" id="feed-btn" class="action-btn" title="Soltar comida múltiple en el estanque (F)" data-i18n-title="feedBtnTitle">
@@ -113,51 +139,55 @@
           <span id="feed-btn-label" data-i18n="feedBtn">Alimentar</span>
         </button>
 
-        <button type="button" id="stones-toggle-btn" class="icon-btn" title="Mostrar u ocultar piedras de río" aria-pressed="true" aria-label="Mostrar u ocultar piedras de río" data-i18n-title="stonesToggleTitle" data-i18n-aria-label="stonesToggleTitle">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <ellipse cx="9" cy="14" rx="5.5" ry="4" />
-            <ellipse cx="16.5" cy="11.5" rx="4" ry="3" />
-          </svg>
-        </button>
+        <span class="pill-divider pill-divider-actions" aria-hidden="true"></span>
 
-        <button type="button" id="pomo-toggle-btn" class="icon-btn" title="Mostrar u ocultar Pomodoro" aria-pressed="true" aria-label="Mostrar u ocultar Pomodoro" data-i18n-title="pomoToggleTitle" data-i18n-aria-label="pomoToggleTitle">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="13" r="7.5" />
-            <path d="M12 9v4l2.5 1.5M9.5 3h5" />
-          </svg>
-        </button>
+        <div class="workspace-tools" role="group" aria-label="Herramientas de vista" data-i18n-aria-label="workspaceToolsAria">
+          <button type="button" id="stones-toggle-btn" class="icon-btn" title="Mostrar u ocultar piedras de río" aria-pressed="true" aria-label="Mostrar u ocultar piedras de río" data-i18n-title="stonesToggleTitle" data-i18n-aria-label="stonesToggleTitle">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <ellipse cx="9" cy="14" rx="5.5" ry="4" />
+              <ellipse cx="16.5" cy="11.5" rx="4" ry="3" />
+            </svg>
+          </button>
 
-        <button type="button" id="clock-toggle-btn" class="icon-btn" title="Mostrar u ocultar reloj" aria-pressed="true" aria-label="Mostrar u ocultar reloj" data-i18n-title="clockToggleTitle" data-i18n-aria-label="clockToggleTitle">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="8.5" />
-            <path d="M12 7.5V12l3 2" />
-          </svg>
-        </button>
+          <button type="button" id="pomo-toggle-btn" class="icon-btn" title="Mostrar u ocultar Pomodoro" aria-pressed="true" aria-label="Mostrar u ocultar Pomodoro" data-i18n-title="pomoToggleTitle" data-i18n-aria-label="pomoToggleTitle">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="13" r="7.5" />
+              <path d="M12 9v4l2.5 1.5M9.5 3h5" />
+            </svg>
+          </button>
 
-        <button type="button" id="perf-btn" class="icon-btn" title="Mostrar u ocultar FPS y tiempo de render" aria-pressed="false" aria-label="Indicador de rendimiento" data-i18n-title="perfToggleTitle" data-i18n-aria-label="perfToggleAria">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />
-          </svg>
-        </button>
+          <button type="button" id="clock-toggle-btn" class="icon-btn" title="Mostrar u ocultar reloj" aria-pressed="true" aria-label="Mostrar u ocultar reloj" data-i18n-title="clockToggleTitle" data-i18n-aria-label="clockToggleTitle">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.5V12l3 2" />
+            </svg>
+          </button>
 
-        <button type="button" id="zen-btn" class="icon-btn" title="Modo Zen (Z)" aria-pressed="false" aria-label="Activar Modo Zen" data-i18n-title="zenBtnTitle" data-i18n-aria-label="zenBtnAria">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2.5 12s3.8-6.5 9.5-6.5S21.5 12 21.5 12s-3.8 6.5-9.5 6.5S2.5 12 2.5 12Z" />
-            <circle cx="12" cy="12" r="2.7" />
-          </svg>
-        </button>
+          <button type="button" id="perf-btn" class="icon-btn" title="Mostrar u ocultar FPS y tiempo de render" aria-pressed="false" aria-label="Indicador de rendimiento" data-i18n-title="perfToggleTitle" data-i18n-aria-label="perfToggleAria">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />
+            </svg>
+          </button>
 
-        <button type="button" id="settings-btn" class="icon-btn" title="Ajustes, bangs personalizados y respaldo" aria-label="Abrir ajustes" data-i18n-title="settingsBtnTitle" data-i18n-aria-label="settingsBtnAria">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-          </svg>
-        </button>
+          <button type="button" id="zen-btn" class="icon-btn" title="Modo Zen (Z)" aria-pressed="false" aria-label="Activar Modo Zen" data-i18n-title="zenBtnTitle" data-i18n-aria-label="zenBtnAria">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 12s3.8-6.5 9.5-6.5S21.5 12 21.5 12s-3.8 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+              <circle cx="12" cy="12" r="2.7" />
+            </svg>
+          </button>
+
+          <button type="button" id="settings-btn" class="icon-btn" title="Ajustes, bangs personalizados y respaldo" aria-label="Abrir ajustes" data-i18n-title="settingsBtnTitle" data-i18n-aria-label="settingsBtnAria">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
   </header>
 
-  <section id="fauna-popover" class="fauna-popover" aria-label="Selector de especies del estanque" data-i18n-aria-label="faunaPopoverAria" hidden>
+  <section id="fauna-popover" class="fauna-popover" tabindex="-1" aria-label="Selector de especies del estanque" data-i18n-aria-label="faunaPopoverAria" hidden>
     <div class="fauna-popover-header">
       <span class="fauna-popover-title" data-i18n="faunaPopoverTitle">Habitantes del estanque</span>
       <div class="fauna-presets">
@@ -219,7 +249,7 @@
     </div>
 
     <div class="fauna-env-section">
-      <span class="fauna-popover-title" data-i18n="envSectionTitle">Entorno y vida marina</span>
+      <span class="biome-group-label" data-i18n="envSectionTitle">Entorno y vida marina</span>
       <div class="env-chips">
         <button type="button" class="env-chip is-active" data-env="lilies" aria-pressed="true" data-i18n="envLilies">Nenúfares</button>
         <button type="button" class="env-chip" data-env="currents" aria-pressed="false" data-i18n="envCurrents">Corrientes</button>
@@ -244,16 +274,23 @@
     </div>
   </section>
 
-  <section id="biome-popover" class="biome-popover" aria-label="Selector de fondos" data-i18n-aria-label="biomePopoverAria" hidden>
+  <section id="biome-popover" class="biome-popover" tabindex="-1" aria-label="Selector de fondos" data-i18n-aria-label="biomePopoverAria" hidden>
     <div class="fauna-popover-header">
       <span class="fauna-popover-title" data-i18n="biomePopoverTitle">Escenarios y fondos</span>
+      <span class="popover-shortcut-badge" title="Pulsa B para alternar rápido entre escenarios" data-i18n-title="biomeShortcutTitle">
+        <kbd>B</kbd>
+        <span data-i18n="biomeShortcutHint">Alternar</span>
+      </span>
     </div>
 
     <div class="biome-group">
-      <span class="biome-group-label" data-i18n="biomeGroupAquatic">Hábitats acuáticos</span>
-      <div class="biome-grid" role="group" aria-label="Hábitat acuático" data-i18n-aria-label="biomeGroupAria">
+      <div class="biome-group-header">
+        <span class="biome-group-label" data-i18n="biomeGroupAquatic">Hábitats acuáticos</span>
+        <span class="biome-group-meta" data-i18n="biomeGroupAquaticMeta">Fauna · Clima · Solar</span>
+      </div>
+      <div class="biome-grid biome-grid-aquatic" role="group" aria-label="Hábitat acuático" data-i18n-aria-label="biomeGroupAria">
         <button type="button" class="biome-btn is-active" data-biome="pond" aria-pressed="true" title="Estanque zen con nenúfares" data-i18n-title="biomePondTitle">
-          <span class="species-swatch swatch-pond" aria-hidden="true"></span>
+          <span class="biome-thumb biome-thumb-pond" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomePond">Estanque</span>
             <span class="species-desc" data-i18n="biomePondDesc">Nenúfares y calma zen</span>
@@ -261,7 +298,7 @@
         </button>
 
         <button type="button" class="biome-btn" data-biome="ocean" aria-pressed="false" title="Mar abierto con corrientes, cardumen, medusas y algas" data-i18n-title="biomeOceanTitle">
-          <span class="species-swatch swatch-ocean" aria-hidden="true"></span>
+          <span class="biome-thumb biome-thumb-ocean" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeOcean">Mar</span>
             <span class="species-desc" data-i18n="biomeOceanDesc">Corrientes, medusas y algas</span>
@@ -269,7 +306,7 @@
         </button>
 
         <button type="button" class="biome-btn" data-biome="reef" aria-pressed="false" title="Arrecife coralino vibrante con mantarrayas y cardumen" data-i18n-title="biomeReefTitle">
-          <span class="species-swatch swatch-reef" aria-hidden="true"></span>
+          <span class="biome-thumb biome-thumb-reef" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeReef">Arrecife</span>
             <span class="species-desc" data-i18n="biomeReefDesc">Coral cálido y cardumen</span>
@@ -277,7 +314,7 @@
         </button>
 
         <button type="button" class="biome-btn" data-biome="winter" aria-pressed="false" title="Estanque invernal con nieve suave y carpas doradas" data-i18n-title="biomeWinterTitle">
-          <span class="species-swatch swatch-winter" aria-hidden="true"></span>
+          <span class="biome-thumb biome-thumb-winter" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeWinter">Invierno</span>
             <span class="species-desc" data-i18n="biomeWinterDesc">Nieve suave y reflejos glaciares</span>
@@ -287,31 +324,36 @@
     </div>
 
     <div class="biome-group">
-      <span class="biome-group-label" data-i18n="biomeGroupCosmos">Cosmos y cielo nocturno</span>
-      <div class="biome-grid" role="group" aria-label="Cosmos y cielo nocturno" data-i18n-aria-label="biomeGroupCosmos">
-        <button type="button" class="biome-btn biome-card-featured" data-biome="space" aria-pressed="false" title="Agujero negro luminoso en arte ASCII y campo de estrellas" data-i18n-title="biomeSpaceTitle">
-          <span class="species-swatch swatch-space" aria-hidden="true"></span>
+      <div class="biome-group-header">
+        <span class="biome-group-label" data-i18n="biomeGroupPanoramic">Cosmos y horizontes</span>
+        <span class="biome-group-meta" data-i18n="biomeGroupPanoramicMeta">Escenarios panorámicos</span>
+      </div>
+      <div class="biome-grid biome-grid-panoramic" role="group" aria-label="Cosmos y horizontes" data-i18n-aria-label="biomeGroupPanoramic">
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-featured" data-biome="space" aria-pressed="false" title="Agujero negro luminoso en arte ASCII y campo de estrellas" data-i18n-title="biomeSpaceTitle">
+          <span class="biome-preview biome-preview-space" aria-hidden="true">
+            <span class="biome-preview-ring"></span>
+            <span class="biome-preview-glyphs">·:*#@*:·</span>
+          </span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeSpaceCardTitle">Agujero Negro ASCII</span>
             <span class="species-desc" data-i18n="biomeSpaceDesc">Disco de acreción gravitacional y estrellas</span>
           </span>
         </button>
 
-        <button type="button" class="biome-btn biome-card-aurora" data-biome="aurora" aria-pressed="false" title="Aurora boreal nocturna en ASCII sobre cordillera alpina" data-i18n-title="biomeAuroraTitle">
-          <span class="species-swatch swatch-aurora" aria-hidden="true"></span>
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-aurora" data-biome="aurora" aria-pressed="false" title="Aurora boreal nocturna en ASCII sobre cordillera alpina" data-i18n-title="biomeAuroraTitle">
+          <span class="biome-preview biome-preview-aurora" aria-hidden="true">
+            <span class="biome-preview-glyphs">≈~^*~≈</span>
+          </span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeAuroraCardTitle">Aurora Boreal</span>
             <span class="species-desc" data-i18n="biomeAuroraDesc">Cortinas luminosas y montañas nocturnas</span>
           </span>
         </button>
-      </div>
-    </div>
 
-    <div class="biome-group">
-      <span class="biome-group-label" data-i18n="biomeGroupJapan">Cultura japonesa</span>
-      <div class="biome-grid" role="group" aria-label="Cultura japonesa" data-i18n-aria-label="biomeGroupJapan">
-        <button type="button" class="biome-btn biome-card-wave" data-biome="wave" aria-pressed="false" title="La Gran Ola de Kanagawa en 3D con movimiento oceánico natural" data-i18n-title="biomeWaveTitle">
-          <span class="species-swatch swatch-wave" aria-hidden="true"></span>
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-wave" data-biome="wave" aria-pressed="false" title="La Gran Ola de Kanagawa en 3D con movimiento oceánico natural" data-i18n-title="biomeWaveTitle">
+          <span class="biome-preview biome-preview-wave" aria-hidden="true">
+            <span class="biome-preview-glyphs">~≈^≈~</span>
+          </span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeWaveCardTitle">Gran Ola · Kanagawa 3D</span>
             <span class="species-desc" data-i18n="biomeWaveDesc">Oleaje 3D natural, espuma, barcas y Monte Fuji</span>
@@ -323,7 +365,7 @@
     <div id="space-options-section" class="space-options-section" hidden>
       <div class="space-option-row">
         <span class="space-option-label" data-i18n="spacePaletteLabel">Paleta estelar</span>
-        <div class="space-chip-group" role="group" aria-label="Paleta del agujero negro" data-i18n-aria-label="spacePaletteGroupAria">
+        <div class="space-seg-group" role="group" aria-label="Paleta del agujero negro" data-i18n-aria-label="spacePaletteGroupAria">
           <button type="button" class="space-chip space-palette-btn is-active" data-space-palette="gold" aria-pressed="true">
             <span class="palette-dot palette-dot-gold" aria-hidden="true"></span>
             <span data-i18n="spacePaletteGold">Dorado</span>
@@ -341,7 +383,7 @@
 
       <div class="space-option-row">
         <span class="space-option-label" data-i18n="spaceOrbitLabel">Órbita de cámara</span>
-        <div class="space-chip-group" role="group" aria-label="Velocidad orbital" data-i18n-aria-label="spaceOrbitGroupAria">
+        <div class="space-seg-group" role="group" aria-label="Velocidad orbital" data-i18n-aria-label="spaceOrbitGroupAria">
           <button type="button" class="space-chip space-speed-btn" data-space-speed="0" aria-pressed="false" data-i18n="spaceOrbitPause">Pausa</button>
           <button type="button" class="space-chip space-speed-btn" data-space-speed="0.5" aria-pressed="false" data-i18n="spaceOrbitSlow">0.5×</button>
           <button type="button" class="space-chip space-speed-btn is-active" data-space-speed="1" aria-pressed="true" data-i18n="spaceOrbitNormal">1×</button>
