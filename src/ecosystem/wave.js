@@ -859,12 +859,14 @@ export class GreatWaveLayer {
     const dpr = atlas.dpr || 1;
     const w = this.width;
     const h = this.height;
+    const style = atlas.glyphStyle || 'classic';
     if (
       this._backdropCanvas &&
       this._backdropW === w &&
       this._backdropH === h &&
       this._backdropDpr === dpr &&
-      this._backdropEco === ecoActive
+      this._backdropEco === ecoActive &&
+      this._backdropGlyphStyle === style
     ) {
       return this._backdropCanvas;
     }
@@ -1039,6 +1041,7 @@ export class GreatWaveLayer {
     this._backdropH = h;
     this._backdropDpr = dpr;
     this._backdropEco = ecoActive;
+    this._backdropGlyphStyle = style;
     return cache;
   }
 

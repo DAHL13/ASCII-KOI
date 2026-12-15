@@ -3,6 +3,7 @@ import {
   CUSTOM_BANGS_STORAGE_KEY,
   DAILY_FOCUS_STORAGE_KEY,
   DEFAULT_PREFS,
+  GLYPH_STYLE_KEYS,
   LEGACY_PREFS_STORAGE_KEY,
   MAX_DAILY_FOCUS_LEN,
   MAX_RECENT_SITES,
@@ -100,6 +101,9 @@ export function normalizePrefs(parsed) {
       SPACE_ORBIT_SPEEDS.includes(Number(parsed.spaceOrbitSpeed))
         ? Number(parsed.spaceOrbitSpeed)
         : DEFAULT_PREFS.spaceOrbitSpeed,
+    glyphStyle: GLYPH_STYLE_KEYS.includes(parsed.glyphStyle)
+      ? parsed.glyphStyle
+      : DEFAULT_PREFS.glyphStyle,
     species,
     firefliesMode: ['auto', 'on', 'off'].includes(parsed.firefliesMode)
       ? parsed.firefliesMode

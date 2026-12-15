@@ -90,6 +90,7 @@ body {
 .river-stones-dock,
 .pomodoro-widget,
 .zen-exit-btn,
+.zen-wallpaper-btn,
 .zen-toast,
 .perf-badge {
   user-select: none;
@@ -118,9 +119,11 @@ body {
 .pomo-mode-btn:focus-visible,
 .pomo-btn:focus-visible,
 .zen-exit-btn:focus-visible,
+.zen-wallpaper-btn:focus-visible,
 .space-chip:focus-visible,
 .clock-format-btn:focus-visible,
 .eco-mode-btn:focus-visible,
+.glyph-style-btn:focus-visible,
 .settings-modal-btn:focus-visible,
 .settings-bang-del:focus-visible,
 .settings-input:focus-visible,
@@ -166,8 +169,11 @@ body {
   html[data-solar="sunset"],
   html[data-solar="night"],
   html[data-biome="space"],
+  html[data-biome="galaxy"],
   html[data-biome="aurora"],
-  html[data-biome="wave"] {
+  html[data-biome="wave"],
+  html[data-biome="bamboo"],
+  html[data-biome="matrix"] {
     --surface-menubar: rgba(20, 20, 22, 0.94);
     --surface-dock: rgba(28, 28, 30, 0.92);
     --surface-spotlight: rgba(34, 34, 36, 0.92);

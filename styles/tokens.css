@@ -216,3 +216,39 @@ html[data-biome="wave"][data-solar="night"] {
   --bg-radial-accent: rgba(232, 213, 181, 0.08);
   --biome-accent: #38bdf8;
 }
+
+/* Bosque de Bambú bajo lluvia (Arashiyama) */
+html[data-biome="bamboo"],
+html[data-biome="bamboo"][data-solar="day"],
+html[data-biome="bamboo"][data-solar="sunset"],
+html[data-biome="bamboo"][data-solar="night"] {
+  --bg-base: #030d0a;
+  --bg-radial-1: rgba(14, 58, 42, 0.38);
+  --bg-radial-2: rgba(7, 30, 22, 0.28);
+  --bg-radial-accent: rgba(110, 231, 183, 0.10);
+  --biome-accent: #6ee7b7;
+}
+
+/* Galaxia Espiral / Nebulosa 3D */
+html[data-biome="galaxy"],
+html[data-biome="galaxy"][data-solar="day"],
+html[data-biome="galaxy"][data-solar="sunset"],
+html[data-biome="galaxy"][data-solar="night"] {
+  --bg-base: #03020c;
+  --bg-radial-1: rgba(46, 20, 88, 0.32);
+  --bg-radial-2: rgba(14, 24, 58, 0.22);
+  --bg-radial-accent: rgba(34, 211, 238, 0.09);
+  --biome-accent: #e879f9;
+}
+
+/* Lluvia Matrix / Tokio Neón */
+html[data-biome="matrix"],
+html[data-biome="matrix"][data-solar="day"],
+html[data-biome="matrix"][data-solar="sunset"],
+html[data-biome="matrix"][data-solar="night"] {
+  --bg-base: #020806;
+  --bg-radial-1: rgba(8, 42, 28, 0.34);
+  --bg-radial-2: rgba(18, 10, 34, 0.24);
+  --bg-radial-accent: rgba(74, 222, 128, 0.09);
+  --biome-accent: #4ade80;
+}

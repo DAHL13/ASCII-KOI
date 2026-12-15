@@ -1,7 +1,10 @@
 import { BIOME_KEYS, CELL_H, CELL_W } from '../core/constants.js';
 import { clamp, dampFactor, randRange } from '../core/math.js';
 import { AuroraLayer } from './aurora.js';
+import { BambooLayer } from './bamboo.js';
+import { GalaxyLayer } from './galaxy.js';
 import { LilyPadLayer } from './lilies.js';
+import { MatrixLayer } from './matrix.js';
 import { OceanLayer } from './ocean.js';
 import { SpaceLayer } from './space.js';
 import { GreatWaveLayer } from './wave.js';
@@ -199,6 +202,102 @@ const BIOME_SOLAR_THEMES = {
       pelletKey: 'waveWashiCream',
       rainKey: 'waveFoamIce'
     }
+  },
+  bamboo: {
+    day: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'bambooBright',
+      causticAltKey: 'bambooMist',
+      ripplePrimaryKey: 'bambooMist',
+      rippleSecondaryKey: 'bambooBright',
+      trailKey: 'bambooMist',
+      pelletKey: 'bambooLanternWarm',
+      rainKey: 'bambooRain'
+    },
+    sunset: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'bambooBright',
+      causticAltKey: 'bambooLantern',
+      ripplePrimaryKey: 'bambooMist',
+      rippleSecondaryKey: 'bambooBright',
+      trailKey: 'bambooMist',
+      pelletKey: 'bambooLanternWarm',
+      rainKey: 'bambooRain'
+    },
+    night: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'bambooBright',
+      causticAltKey: 'bambooMist',
+      ripplePrimaryKey: 'bambooMist',
+      rippleSecondaryKey: 'bambooBright',
+      trailKey: 'bambooMist',
+      pelletKey: 'bambooLanternWarm',
+      rainKey: 'bambooRain'
+    }
+  },
+  galaxy: {
+    day: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'galaxyCyan',
+      causticAltKey: 'galaxyMagenta',
+      ripplePrimaryKey: 'galaxyCyan',
+      rippleSecondaryKey: 'galaxyMagenta',
+      trailKey: 'galaxyViolet',
+      pelletKey: 'galaxyCore',
+      rainKey: 'galaxyCyan'
+    },
+    sunset: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'galaxyCyan',
+      causticAltKey: 'galaxyRose',
+      ripplePrimaryKey: 'galaxyCyan',
+      rippleSecondaryKey: 'galaxyMagenta',
+      trailKey: 'galaxyViolet',
+      pelletKey: 'galaxyCore',
+      rainKey: 'galaxyCyan'
+    },
+    night: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'galaxyCyan',
+      causticAltKey: 'galaxyMagenta',
+      ripplePrimaryKey: 'galaxyCyan',
+      rippleSecondaryKey: 'galaxyMagenta',
+      trailKey: 'galaxyViolet',
+      pelletKey: 'galaxyCore',
+      rainKey: 'galaxyCyan'
+    }
+  },
+  matrix: {
+    day: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'matrixBright',
+      causticAltKey: 'neonCyan',
+      ripplePrimaryKey: 'matrixBright',
+      rippleSecondaryKey: 'neonCyan',
+      trailKey: 'matrixBright',
+      pelletKey: 'matrixHead',
+      rainKey: 'matrixBright'
+    },
+    sunset: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'matrixBright',
+      causticAltKey: 'neonMagenta',
+      ripplePrimaryKey: 'matrixBright',
+      rippleSecondaryKey: 'neonMagenta',
+      trailKey: 'neonCyan',
+      pelletKey: 'matrixHead',
+      rainKey: 'matrixBright'
+    },
+    night: {
+      ...SOLAR_KEYS.night,
+      causticKey: 'matrixBright',
+      causticAltKey: 'neonCyan',
+      ripplePrimaryKey: 'matrixBright',
+      rippleSecondaryKey: 'neonCyan',
+      trailKey: 'matrixBright',
+      pelletKey: 'matrixHead',
+      rainKey: 'matrixBright'
+    }
   }
 };
 
@@ -241,6 +340,9 @@ export class PondEcosystem {
     });
     this.auroraLayer = new AuroraLayer(width, height);
     this.waveLayer = new GreatWaveLayer(width, height);
+    this.bambooLayer = new BambooLayer(width, height);
+    this.galaxyLayer = new GalaxyLayer(width, height);
+    this.matrixLayer = new MatrixLayer(width, height);
 
     this.initCaustics();
     this.initFireflies();
@@ -291,8 +393,27 @@ export class PondEcosystem {
     return this.biome === 'wave';
   }
 
+  isBambooBiome() {
+    return this.biome === 'bamboo';
+  }
+
+  isGalaxyBiome() {
+    return this.biome === 'galaxy';
+  }
+
+  isMatrixBiome() {
+    return this.biome === 'matrix';
+  }
+
   isNonAquaticBiome() {
-    return this.biome === 'space' || this.biome === 'aurora' || this.biome === 'wave';
+    return (
+      this.biome === 'space' ||
+      this.biome === 'galaxy' ||
+      this.biome === 'aurora' ||
+      this.biome === 'wave' ||
+      this.biome === 'bamboo' ||
+      this.biome === 'matrix'
+    );
   }
 
   setSpacePalette(palette) {
@@ -307,6 +428,9 @@ export class PondEcosystem {
     this.spaceLayer.setPointer(x, y, active);
     this.auroraLayer.setPointer(x, y, active);
     this.waveLayer.setPointer(x, y, active);
+    this.bambooLayer.setPointer(x, y, active);
+    this.galaxyLayer.setPointer(x, y, active);
+    this.matrixLayer.setPointer(x, y, active);
   }
 
   triggerSpacePulse(x, y, count = 8) {
@@ -331,6 +455,30 @@ export class PondEcosystem {
 
   triggerWaveSwell() {
     this.waveLayer.triggerGreatSwell();
+  }
+
+  triggerBambooGust(x, y) {
+    this.bambooLayer.triggerGust(x, y);
+  }
+
+  triggerBambooMonsoon() {
+    this.bambooLayer.triggerMonsoonGust();
+  }
+
+  triggerGalaxyPulse(x, y, count = 18) {
+    this.galaxyLayer.triggerPulse(x, y, count);
+  }
+
+  triggerGalaxySupernova() {
+    this.galaxyLayer.triggerSupernova();
+  }
+
+  triggerMatrixGlitch(x, y) {
+    this.matrixLayer.triggerGlitch(x, y);
+  }
+
+  triggerMatrixSurge() {
+    this.matrixLayer.triggerNeonSurge();
   }
 
   setCurrentsEnabled(enabled) {
@@ -418,6 +566,18 @@ export class PondEcosystem {
       this.waveLayer.triggerTempestTide(durationSeconds);
       return;
     }
+    if (this.biome === 'bamboo') {
+      this.bambooLayer.triggerMonsoonBloom(durationSeconds);
+      return;
+    }
+    if (this.biome === 'galaxy') {
+      this.galaxyLayer.triggerNebulaBloom(durationSeconds);
+      return;
+    }
+    if (this.biome === 'matrix') {
+      this.matrixLayer.triggerCyberOverdrive(durationSeconds);
+      return;
+    }
     this.weatherLayer.triggerCherryBlossomShower(durationSeconds);
   }
 
@@ -473,6 +633,9 @@ export class PondEcosystem {
     this.spaceLayer.resize(width, height);
     this.auroraLayer.resize(width, height);
     this.waveLayer.resize(width, height);
+    this.bambooLayer.resize(width, height);
+    this.galaxyLayer.resize(width, height);
+    this.matrixLayer.resize(width, height);
     if (this.rainEnabled && !this.isNonAquaticBiome()) {
       this.weatherLayer.seedRain(true);
     }
@@ -584,6 +747,27 @@ export class PondEcosystem {
       return;
     }
 
+    if (this.biome === 'bamboo') {
+      this.bambooLayer.update(dt, this.time);
+      this.updateFireflies(dt);
+      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
+      return;
+    }
+
+    if (this.biome === 'galaxy') {
+      this.galaxyLayer.update(dt, this.time);
+      this.updateFireflies(dt);
+      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
+      return;
+    }
+
+    if (this.biome === 'matrix') {
+      this.matrixLayer.update(dt, this.time);
+      this.updateFireflies(dt);
+      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
+      return;
+    }
+
     for (let i = 0; i < this.causticPoints.length; i++) {
       const c = this.causticPoints[i];
       c.x += c.vx * dt;
@@ -620,6 +804,21 @@ export class PondEcosystem {
     }
     if (this.biome === 'wave') {
       this.waveLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    if (this.biome === 'bamboo') {
+      this.bambooLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    if (this.biome === 'galaxy') {
+      this.galaxyLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    if (this.biome === 'matrix') {
+      this.matrixLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
       ctx.globalAlpha = 1;
       return;
     }

@@ -111,11 +111,13 @@ async function main() {
     assertEqual(document.getElementById('top-bar').inert, true);
     assertEqual(document.getElementById('center-stage').inert, true);
     assertEqual(document.getElementById('zen-exit-btn').inert, false);
+    assertEqual(document.getElementById('zen-wallpaper-btn').inert, false);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assertEqual(document.documentElement.getAttribute('data-zen'), null);
     assertEqual(document.getElementById('top-bar').inert, false);
     assertEqual(document.getElementById('zen-exit-btn').inert, true);
+    assertEqual(document.getElementById('zen-wallpaper-btn').inert, true);
   });
 
   await check('River stone modal sets inert on background, traps Tab focus, and restores trigger focus', () => {
@@ -211,6 +213,14 @@ async function main() {
 
     document.querySelector('.eco-mode-btn[data-eco-mode="on"]').click();
     assertEqual(document.querySelector('.eco-mode-btn[data-eco-mode="on"]').getAttribute('aria-pressed'), 'true');
+
+    document.querySelector('.glyph-style-btn[data-glyph-style="blocks"]').click();
+    assertEqual(document.querySelector('.glyph-style-btn[data-glyph-style="blocks"]').getAttribute('aria-pressed'), 'true');
+    assertEqual(JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY)).glyphStyle, 'blocks');
+    document.querySelector('.glyph-style-btn[data-glyph-style="minimal"]').click();
+    assertEqual(document.querySelector('.glyph-style-btn[data-glyph-style="minimal"]').getAttribute('aria-pressed'), 'true');
+    document.querySelector('.glyph-style-btn[data-glyph-style="classic"]').click();
+    assertEqual(document.querySelector('.glyph-style-btn[data-glyph-style="classic"]').getAttribute('aria-pressed'), 'true');
 
     document.getElementById('bang-prefix-input').value = '!npm';
     document.getElementById('bang-name-input').value = 'npm';
@@ -495,7 +505,7 @@ async function main() {
     const baseStonesLeft = Math.round(stonesBtn.getBoundingClientRect().left);
     assertEqual(controlSpace.inert, true, 'Space quick controls must be inert in Pond');
 
-    for (const biome of ['ocean', 'reef', 'winter', 'space', 'aurora', 'wave', 'pond']) {
+    for (const biome of ['ocean', 'reef', 'winter', 'space', 'galaxy', 'aurora', 'wave', 'bamboo', 'matrix', 'pond']) {
       document.querySelector(`#biome-popover .biome-btn[data-biome="${biome}"]`).click();
       const biomeLeft = Math.round(biomeBtn.getBoundingClientRect().left);
       const settingsRight = Math.round(settingsBtn.getBoundingClientRect().right);
@@ -555,6 +565,63 @@ async function main() {
 
     // Restore pond
     document.querySelector('#biome-popover .biome-btn[data-biome="pond"]').click();
+  });
+
+  await check('New scenes (Bamboo, Galaxy 3D, Matrix Neon Tokyo) UI adaptation, Pomodoro rewards & B toggle', () => {
+    const biomeBtn = document.getElementById('biome-btn');
+    const pomoTestBtn = document.getElementById('pomo-test-btn');
+    const pomoStatus = document.getElementById('pomo-status');
+    const rainBtn = document.getElementById('rain-btn');
+
+    const cases = [
+      {
+        biome: 'bamboo',
+        titleKey: 'pageTitleBamboo',
+        labelKey: 'biomeBamboo',
+        actionKey: 'bambooGustBtn',
+        hintKey: 'bambooHintPrefix',
+        pomoIcon: '🎋',
+        pomoStatusKey: 'pomoStatusBamboo'
+      },
+      {
+        biome: 'galaxy',
+        titleKey: 'pageTitleGalaxy',
+        labelKey: 'biomeGalaxy',
+        actionKey: 'galaxyPulseBtn',
+        hintKey: 'galaxyHintPrefix',
+        pomoIcon: '🌌',
+        pomoStatusKey: 'pomoStatusGalaxy'
+      },
+      {
+        biome: 'matrix',
+        titleKey: 'pageTitleMatrix',
+        labelKey: 'biomeMatrix',
+        actionKey: 'matrixSurgeBtn',
+        hintKey: 'matrixHintPrefix',
+        pomoIcon: '⚡',
+        pomoStatusKey: 'pomoStatusMatrix'
+      }
+    ];
+
+    for (const c of cases) {
+      biomeBtn.click();
+      document.querySelector(`#biome-popover .biome-btn[data-biome="${c.biome}"]`).click();
+      assertEqual(document.documentElement.getAttribute('data-biome'), c.biome);
+      assertEqual(document.title, t(c.titleKey));
+      assertEqual(document.getElementById('biome-btn-label').textContent, t(c.labelKey));
+      assertEqual(document.getElementById('feed-btn-label').textContent, t(c.actionKey));
+      assertEqual(document.getElementById('pond-hint-prefix').textContent, t(c.hintKey));
+      assertEqual(pomoTestBtn.textContent.trim(), c.pomoIcon);
+      pomoTestBtn.click();
+      assertEqual(pomoStatus.textContent, t(c.pomoStatusKey));
+
+      const rainBefore = rainBtn.getAttribute('aria-pressed');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+      assertEqual(rainBtn.getAttribute('aria-pressed'), rainBefore, `Shortcut R must be ignored in ${c.biome}`);
+    }
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true }));
+    assertEqual(document.documentElement.getAttribute('data-biome'), 'pond', 'Shortcut B must return from Matrix to Pond');
   });
 
   let passed = 0;

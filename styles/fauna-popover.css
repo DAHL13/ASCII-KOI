@@ -528,7 +528,7 @@ body.zen-mode .biome-popover {
     linear-gradient(145deg, #0f1f38 0%, #244a75 56%, #bae6fd 100%);
 }
 
-/* --- Panoramic Scenic Showcase Cards (3-Column Balanced Gallery) --- */
+/* --- Panoramic Scenic Showcase Cards (3x2 Gallery with Real Engine Art) --- */
 .biome-popover .biome-card-panoramic {
   flex-direction: column;
   align-items: stretch;
@@ -542,6 +542,7 @@ body.zen-mode .biome-popover {
   top: 14px;
   right: 14px;
   transform: none;
+  z-index: 3;
 }
 
 .biome-popover .biome-card-panoramic .species-info {
@@ -562,103 +563,82 @@ body.zen-mode .biome-popover {
 .biome-preview {
   position: relative;
   width: 100%;
-  height: 58px;
+  height: 76px;
   border-radius: 10px;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  background-color: #03060e;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.34);
 }
 
-.biome-preview-glyphs {
-  position: relative;
-  z-index: 2;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: rgba(255, 255, 255, 0.62);
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.72);
+.biome-preview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
+}
+
+.biome-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 35%, rgba(0, 0, 0, 0.18) 100%);
   pointer-events: none;
 }
 
-.biome-preview-space {
-  background:
-    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
-    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
-    radial-gradient(circle at 74% 78%, rgba(255, 255, 255, 0.35) 0 1px, transparent 2px),
-    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(251, 191, 36, 0.58) 0%, rgba(217, 119, 6, 0.24) 48%, transparent 74%),
-    linear-gradient(180deg, #030308 0%, #0d0704 100%);
+.biome-popover .biome-card-panoramic:hover .biome-preview::before {
+  transform: scale(1.06);
+  filter: brightness(1.08);
 }
 
-.biome-preview-ring {
-  position: absolute;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #020205;
-  box-shadow:
-    0 0 0 2px rgba(251, 191, 36, 0.85),
-    0 0 14px rgba(251, 191, 36, 0.65);
-  z-index: 1;
+.biome-preview-space::before {
+  background-color: #020205;
+  background-image: url("../icons/previews/space-gold.webp");
 }
 
-html[data-space-palette="quasar"] .biome-preview-space {
-  background:
-    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
-    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
-    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(56, 189, 248, 0.62) 0%, rgba(29, 78, 216, 0.26) 48%, transparent 74%),
-    linear-gradient(180deg, #020510 0%, #050f24 100%);
+html[data-space-palette="quasar"] .biome-preview-space::before {
+  background-color: #02040a;
+  background-image: url("../icons/previews/space-quasar.webp");
 }
 
-html[data-space-palette="quasar"] .biome-preview-ring {
-  box-shadow:
-    0 0 0 2px rgba(56, 189, 248, 0.90),
-    0 0 14px rgba(56, 189, 248, 0.70);
+html[data-space-palette="violet"] .biome-preview-space::before {
+  background-color: #04020a;
+  background-image: url("../icons/previews/space-violet.webp");
 }
 
-html[data-space-palette="violet"] .biome-preview-space {
-  background:
-    radial-gradient(circle at 20% 24%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
-    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
-    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(192, 132, 252, 0.62) 0%, rgba(109, 40, 217, 0.28) 48%, transparent 74%),
-    linear-gradient(180deg, #05020d 0%, #140826 100%);
+.biome-preview-galaxy::before {
+  background-color: #03020c;
+  background-image: url("../icons/previews/galaxy.webp");
 }
 
-html[data-space-palette="violet"] .biome-preview-ring {
-  box-shadow:
-    0 0 0 2px rgba(192, 132, 252, 0.90),
-    0 0 14px rgba(192, 132, 252, 0.70);
+.biome-preview-aurora::before {
+  background-color: #020712;
+  background-image: url("../icons/previews/aurora.webp");
 }
 
-.biome-preview-space .biome-preview-glyphs {
-  color: rgba(255, 244, 214, 0.78);
+.biome-preview-wave::before {
+  background-color: #06101f;
+  background-image: url("../icons/previews/wave.webp");
 }
 
-.biome-preview-aurora {
-  background:
-    linear-gradient(175deg, transparent 58%, #040b16 66%, #020610 100%),
-    radial-gradient(ellipse 52% 95% at 32% 36%, rgba(52, 211, 153, 0.72) 0%, transparent 65%),
-    radial-gradient(ellipse 48% 90% at 68% 30%, rgba(167, 139, 250, 0.62) 0%, transparent 66%),
-    radial-gradient(ellipse 40% 70% at 52% 42%, rgba(34, 211, 238, 0.52) 0%, transparent 62%),
-    linear-gradient(180deg, #03091a 0%, #07192d 100%);
+.biome-preview-bamboo::before {
+  background-color: #030d0a;
+  background-image: url("../icons/previews/bamboo.webp");
 }
 
-.biome-preview-aurora .biome-preview-glyphs {
-  color: rgba(167, 243, 208, 0.85);
-}
-
-.biome-preview-wave {
-  background:
-    radial-gradient(circle at 76% 62%, rgba(232, 213, 181, 0.55) 0 12%, transparent 32%),
-    radial-gradient(ellipse 66% 52% at 34% 46%, rgba(240, 249, 255, 0.72) 0%, rgba(46, 111, 179, 0.58) 38%, transparent 72%),
-    linear-gradient(160deg, #07152b 0%, #13396e 48%, #1e4f8f 76%, #0b2042 100%);
-}
-
-.biome-preview-wave .biome-preview-glyphs {
-  color: rgba(240, 249, 255, 0.86);
+.biome-preview-matrix::before {
+  background-color: #020806;
+  background-image: url("../icons/previews/matrix.webp");
 }
 
 /* --- Space Options Inset Section (Harmonized Segmented Controls) --- */

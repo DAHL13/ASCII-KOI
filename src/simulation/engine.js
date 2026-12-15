@@ -145,6 +145,18 @@ export class KoiPondEngine {
     return Boolean(this.ecosystem && this.ecosystem.isWaveBiome && this.ecosystem.isWaveBiome());
   }
 
+  isBambooMode() {
+    return Boolean(this.ecosystem && this.ecosystem.isBambooBiome && this.ecosystem.isBambooBiome());
+  }
+
+  isGalaxyMode() {
+    return Boolean(this.ecosystem && this.ecosystem.isGalaxyBiome && this.ecosystem.isGalaxyBiome());
+  }
+
+  isMatrixMode() {
+    return Boolean(this.ecosystem && this.ecosystem.isMatrixBiome && this.ecosystem.isMatrixBiome());
+  }
+
   isNonAquaticMode() {
     if (!this.ecosystem) return false;
     if (this.ecosystem.isNonAquaticBiome) return Boolean(this.ecosystem.isNonAquaticBiome());
@@ -429,6 +441,27 @@ export class KoiPondEngine {
       this.spawnRipple(x, y, 92, 1.15, 0.78);
       return;
     }
+    if (this.isBambooMode()) {
+      if (this.ecosystem.triggerBambooGust) {
+        this.ecosystem.triggerBambooGust(x, y);
+      }
+      this.spawnRipple(x, y, 88, 1.1, 0.72);
+      return;
+    }
+    if (this.isGalaxyMode()) {
+      if (this.ecosystem.triggerGalaxyPulse) {
+        this.ecosystem.triggerGalaxyPulse(x, y, 18);
+      }
+      this.spawnRipple(x, y, 98, 1.25, 0.8);
+      return;
+    }
+    if (this.isMatrixMode()) {
+      if (this.ecosystem.triggerMatrixGlitch) {
+        this.ecosystem.triggerMatrixGlitch(x, y);
+      }
+      this.spawnRipple(x, y, 90, 1.15, 0.76);
+      return;
+    }
     if (this.isNonAquaticMode()) {
       if (this.ecosystem.triggerAuroraPulse) {
         this.ecosystem.triggerAuroraPulse(x, y, 10);
@@ -462,6 +495,28 @@ export class KoiPondEngine {
       this.spawnRipple(cx, cy, 118, 1.3, 0.88);
       this.spawnRipple(this.width * 0.52, this.height * 0.64, 96, 1.2, 0.74);
       this.spawnRipple(this.width * 0.76, this.height * 0.56, 88, 1.15, 0.7);
+      return;
+    }
+    if (this.isBambooMode()) {
+      if (this.ecosystem.triggerBambooMonsoon) {
+        this.ecosystem.triggerBambooMonsoon();
+      }
+      this.spawnRipple(this.width * 0.28, this.height * 0.85, 86, 1.15, 0.72);
+      this.spawnRipple(this.width * 0.68, this.height * 0.87, 94, 1.2, 0.76);
+      return;
+    }
+    if (this.isGalaxyMode()) {
+      if (this.ecosystem.triggerGalaxySupernova) {
+        this.ecosystem.triggerGalaxySupernova();
+      }
+      this.spawnRipple(this.width * 0.5, this.height * 0.5, 132, 1.4, 0.9);
+      return;
+    }
+    if (this.isMatrixMode()) {
+      if (this.ecosystem.triggerMatrixSurge) {
+        this.ecosystem.triggerMatrixSurge();
+      }
+      this.spawnRipple(this.width * 0.5, this.height * 0.48, 114, 1.25, 0.82);
       return;
     }
     if (this.isNonAquaticMode()) {
@@ -735,14 +790,15 @@ export class KoiPondEngine {
   }
 
   render() {
-    const ctx = this.ctx;
-    const atlas = this.atlas;
+    this.ctx.clearRect(0, 0, this.width, this.height);
+    this.renderScene(this.ctx, this.atlas, this.isEcoActive());
+  }
+
+  renderScene(ctx, atlas, ecoActive = this.isEcoActive()) {
     const theme = this.ecosystem.getTheme();
     const nonAquatic = this.isNonAquaticMode();
 
-    ctx.clearRect(0, 0, this.width, this.height);
-
-    this.ecosystem.renderSubaqueous(ctx, atlas, this.isEcoActive());
+    this.ecosystem.renderSubaqueous(ctx, atlas, ecoActive);
 
     if (!nonAquatic && this.schoolEnabled) {
       this.baitSchool.render(ctx, atlas);

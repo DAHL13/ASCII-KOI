@@ -26,6 +26,15 @@
   "pageTitleWave": {
     "message": "New Tab · Great Wave 3D"
   },
+  "pageTitleBamboo": {
+    "message": "New Tab · Bamboo Forest"
+  },
+  "pageTitleGalaxy": {
+    "message": "New Tab · Spiral Galaxy 3D"
+  },
+  "pageTitleMatrix": {
+    "message": "New Tab · Matrix Neon Tokyo"
+  },
   "perfPlaceholder": {
     "message": "-- FPS · -- ms"
   },
@@ -185,6 +194,42 @@
   "biomeWaveTitle": {
     "message": "The Great Wave off Kanagawa in 3D with natural ocean motion"
   },
+  "biomeBamboo": {
+    "message": "Bamboo"
+  },
+  "biomeBambooCardTitle": {
+    "message": "Bamboo Forest"
+  },
+  "biomeBambooDesc": {
+    "message": "Rainy bamboo grove, mist, and stone lantern"
+  },
+  "biomeBambooTitle": {
+    "message": "Japanese bamboo forest in gentle rain and mist"
+  },
+  "biomeGalaxy": {
+    "message": "Galaxy"
+  },
+  "biomeGalaxyCardTitle": {
+    "message": "Spiral Galaxy 3D"
+  },
+  "biomeGalaxyDesc": {
+    "message": "3D spiral arms, glowing nebula, and comets"
+  },
+  "biomeGalaxyTitle": {
+    "message": "3D spiral galaxy and luminous nebula in ASCII art"
+  },
+  "biomeMatrix": {
+    "message": "Matrix"
+  },
+  "biomeMatrixCardTitle": {
+    "message": "Matrix · Neon Tokyo"
+  },
+  "biomeMatrixDesc": {
+    "message": "Katakana digital rain and Neon Tokyo skyline"
+  },
+  "biomeMatrixTitle": {
+    "message": "Matrix digital rain over a Neon Tokyo skyline"
+  },
   "spacePaletteLabel": {
     "message": "Starlight palette"
   },
@@ -247,6 +292,24 @@
   },
   "waveSwellBtnTitle": {
     "message": "Unleash rising 3D ocean swell (F)"
+  },
+  "bambooGustBtn": {
+    "message": "Breeze"
+  },
+  "bambooGustBtnTitle": {
+    "message": "Send a monsoon breeze through the bamboo grove (F)"
+  },
+  "galaxyPulseBtn": {
+    "message": "Nova"
+  },
+  "galaxyPulseBtnTitle": {
+    "message": "Trigger a galactic supernova wave (F)"
+  },
+  "matrixSurgeBtn": {
+    "message": "Glitch"
+  },
+  "matrixSurgeBtnTitle": {
+    "message": "Trigger a digital scanline and Neon Tokyo surge (F)"
   },
   "stonesToggleTitle": {
     "message": "Show or hide river stones"
@@ -387,12 +450,7 @@
     "message": "Search the web, site, URL, or !gh !yt !r !mdn !so !w..."
   },
   "searchInLabel": {
-    "message": "Search $A1$...",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Search $1..."
   },
   "searchSubmitAria": {
     "message": "Search"
@@ -401,12 +459,7 @@
     "message": "Click or press Backspace to clear bang"
   },
   "bangRemoveAria": {
-    "message": "Remove $A1$ prefix",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Remove $1 prefix"
   },
   "bangSuggestAria": {
     "message": "Site and bang prefix suggestions"
@@ -424,12 +477,7 @@
     "message": "Remove from recent"
   },
   "siteRemoveRecentAria": {
-    "message": "Remove $A1$ from recent",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Remove $1 from recent"
   },
   "siteSuggestHint": {
     "message": "↑↓ select · Tab complete · Enter new tab"
@@ -445,6 +493,15 @@
   },
   "waveHintPrefix": {
     "message": "Click to surge or press F for swell · Bangs:"
+  },
+  "bambooHintPrefix": {
+    "message": "Click for breeze or press F for monsoon · Bangs:"
+  },
+  "galaxyHintPrefix": {
+    "message": "Click for starburst or press F for supernova · Bangs:"
+  },
+  "matrixHintPrefix": {
+    "message": "Click for glitch or press F for neon surge · Bangs:"
   },
   "dailyFocusPlaceholder": {
     "message": "What is your main focus today?"
@@ -486,36 +543,16 @@
     "message": "Move right"
   },
   "stoneMoveLeftAria": {
-    "message": "Move $A1$ left",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Move $1 left"
   },
   "stoneMoveRightAria": {
-    "message": "Move $A1$ right",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Move $1 right"
   },
   "stoneEditOneAria": {
-    "message": "Edit $A1$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Edit $1"
   },
   "stoneDeleteOneAria": {
-    "message": "Delete $A1$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Delete $1"
   },
   "stoneFieldName": {
     "message": "Short name"
@@ -598,6 +635,15 @@
   "pomoStatusCompleteWave": {
     "message": "Session complete! 🌊"
   },
+  "pomoStatusCompleteBamboo": {
+    "message": "Session complete! 🎋"
+  },
+  "pomoStatusCompleteGalaxy": {
+    "message": "Session complete! 🌌"
+  },
+  "pomoStatusCompleteMatrix": {
+    "message": "Session complete! ⚡"
+  },
   "pomoStatusReady": {
     "message": "Ready to focus"
   },
@@ -612,6 +658,15 @@
   },
   "pomoStatusWave": {
     "message": "Tempest tide 🌊"
+  },
+  "pomoStatusBamboo": {
+    "message": "Bamboo monsoon 🎋"
+  },
+  "pomoStatusGalaxy": {
+    "message": "Nebula bloom 🌌"
+  },
+  "pomoStatusMatrix": {
+    "message": "Neon overdrive ⚡"
   },
   "pomoStart": {
     "message": "Start"
@@ -654,6 +709,24 @@
   },
   "pomoTestWaveAria": {
     "message": "Preview tempest tide"
+  },
+  "pomoTestBambooTitle": {
+    "message": "Preview emerald bamboo monsoon"
+  },
+  "pomoTestBambooAria": {
+    "message": "Preview bamboo monsoon"
+  },
+  "pomoTestGalaxyTitle": {
+    "message": "Preview nebula bloom and comets"
+  },
+  "pomoTestGalaxyAria": {
+    "message": "Preview nebula bloom"
+  },
+  "pomoTestMatrixTitle": {
+    "message": "Preview Matrix neon overdrive"
+  },
+  "pomoTestMatrixAria": {
+    "message": "Preview neon overdrive"
   },
   "pomoDocFocus": {
     "message": "Focus"
@@ -709,6 +782,27 @@
   "ecoOffTitle": {
     "message": "Full frame rate and ASCII glow always enabled"
   },
+  "settingsGlyphStyle": {
+    "message": "ASCII glyph style"
+  },
+  "glyphStyleClassic": {
+    "message": "Classic"
+  },
+  "glyphStyleClassicTitle": {
+    "message": "Classic ASCII art with varied characters"
+  },
+  "glyphStyleBlocks": {
+    "message": "Blocks ░▒▓"
+  },
+  "glyphStyleBlocksTitle": {
+    "message": "Unicode block shading ░▒▓█"
+  },
+  "glyphStyleMinimal": {
+    "message": "Minimal"
+  },
+  "glyphStyleMinimalTitle": {
+    "message": "Fine strokes and minimalist dot matrix"
+  },
   "settingsShortcutsTitle": {
     "message": "Keyboard shortcuts"
   },
@@ -740,12 +834,7 @@
     "message": "Add"
   },
   "bangDeleteAria": {
-    "message": "Remove $A1$ prefix",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Remove $1 prefix"
   },
   "bangInvalidError": {
     "message": "Invalid/reserved prefix or invalid HTTPS URL (e.g. !npm + https://www.npmjs.com/search?q={q})."
@@ -783,6 +872,18 @@
   "zenExitText": {
     "message": "Exit Zen"
   },
+  "zenWallpaperTitle": {
+    "message": "Download current frame as high-res PNG wallpaper"
+  },
+  "zenWallpaperAria": {
+    "message": "Download PNG wallpaper"
+  },
+  "zenWallpaperText": {
+    "message": "Wallpaper PNG"
+  },
+  "zenWallpaperSaved": {
+    "message": "High-res PNG wallpaper downloaded"
+  },
   "zenToastPrefix": {
     "message": "Zen Mode · Press"
   },
@@ -799,15 +900,7 @@
     "message": "Good evening"
   },
   "greetingWithName": {
-    "message": "$A1$, $A2$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      },
-      "a2": {
-        "content": "$2"
-      }
-    }
+    "message": "$1, $2"
   },
   "speciesKoiShort": {
     "message": "Koi"
@@ -828,47 +921,21 @@
     "message": "Giant Carp"
   },
   "faunaMulti": {
-    "message": "Fauna ($A1$)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Fauna ($1)"
   },
   "faunaZero": {
     "message": "Fauna (0)"
   },
   "sliderValuetextNone": {
-    "message": "Density $A1$, 0 active creatures (no species selected)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Density $1, 0 active creatures (no species selected)"
   },
   "sliderValuetextActive": {
-    "message": "Density $A1$ ($A2$ active creatures)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      },
-      "a2": {
-        "content": "$2"
-      }
-    }
+    "message": "Density $1 ($2 active creatures)"
   },
   "sliderTitleNone": {
     "message": "No active species"
   },
   "sliderTitleActive": {
-    "message": "$A1$ active creatures (density $A2$)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      },
-      "a2": {
-        "content": "$2"
-      }
-    }
+    "message": "$1 active creatures (density $2)"
   }
 }

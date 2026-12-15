@@ -27,7 +27,10 @@ import {
   syncPullAll
 } from '../src/core/storage.js';
 import { AuroraLayer } from '../src/ecosystem/aurora.js';
+import { BambooLayer } from '../src/ecosystem/bamboo.js';
 import { PondEcosystem, SOLAR_KEYS } from '../src/ecosystem/ecosystem.js';
+import { GalaxyLayer } from '../src/ecosystem/galaxy.js';
+import { MatrixLayer } from '../src/ecosystem/matrix.js';
 import { SpaceLayer } from '../src/ecosystem/space.js';
 import { BOAT_COUNT, GreatWaveLayer, WAVE_CLAW_COUNT } from '../src/ecosystem/wave.js';
 import { PomodoroController } from '../src/productivity/pomodoro.js';
@@ -54,7 +57,8 @@ import {
   sanitizeHttpUrl,
   shortenTitle
 } from '../src/productivity/url-utils.js';
-import { ATLAS_CHARS, GlyphAtlas } from '../src/render/glyph-atlas.js';
+import { ATLAS_CHARS, GLYPH_STYLES, GlyphAtlas, mapGlyphForStyle } from '../src/render/glyph-atlas.js';
+import { buildWallpaperFilename, renderWallpaperCanvas } from '../src/ui/wallpaper-export.js';
 import { BaitSchool, SpatialHashGrid } from '../src/simulation/bait-school.js';
 import { KoiPondEngine } from '../src/simulation/engine.js';
 import { GiantCarp } from '../src/simulation/species/carp.js';
@@ -1316,6 +1320,110 @@ test('Creative time-of-day greetings cover all 24 hours, sync across tabs, rotat
 
   const tomorrowH21 = getCreativeGreeting({ date: nextDaySameHour, hour: 21, lang: 'es' });
   assert(h21 !== tomorrowH21, 'Same hour on the next day must rotate to a fresh greeting');
+});
+
+test('GlyphAtlas styles (classic, blocks, minimal) remap glyphs, preserve glow state, and normalize in storage', () => {
+  assertEqual(GLYPH_STYLES.length, 3);
+  assertEqual(mapGlyphForStyle('@', 'classic'), '@');
+  assertEqual(mapGlyphForStyle('@', 'blocks'), '█');
+  assertEqual(mapGlyphForStyle('#', 'blocks'), '▓');
+  assertEqual(mapGlyphForStyle('%', 'blocks'), '▒');
+  assertEqual(mapGlyphForStyle(':', 'blocks'), '░');
+  assertEqual(mapGlyphForStyle('·', 'blocks'), '▪');
+  assertEqual(mapGlyphForStyle('@', 'minimal'), '◦');
+  assertEqual(mapGlyphForStyle('#', 'minimal'), '+');
+  assertEqual(mapGlyphForStyle('|', 'minimal'), '│');
+
+  const atlas = new GlyphAtlas(1.25, 'classic');
+  atlas.setGlowEnabled(false);
+  assertEqual(atlas.getGlyphStyle(), 'classic');
+  assertEqual(atlas.setGlyphStyle('blocks'), true);
+  assertEqual(atlas.getGlyphStyle(), 'blocks');
+  assertEqual(atlas.glowEnabled, false, 'Changing glyphStyle must preserve glowEnabled state');
+  assertEqual(atlas.setGlyphStyle('blocks'), false, 'Setting identical glyphStyle should be a no-op');
+
+  const scratch = document.createElement('canvas');
+  scratch.width = 160;
+  scratch.height = 80;
+  const ctx = scratch.getContext('2d');
+  atlas.drawGlyph(ctx, '@', 'bambooBright', true, 40, 40, 1);
+  atlas.setGlyphStyle('minimal');
+  atlas.drawGlyph(ctx, 'ｱ', 'matrixBright', true, 80, 40, 1);
+  assert(atlas.nextSlot >= 1, 'Atlas must rasterize styled glyphs on demand');
+
+  assertEqual(normalizePrefs({ glyphStyle: 'blocks' }).glyphStyle, 'blocks');
+  assertEqual(normalizePrefs({ glyphStyle: 'minimal' }).glyphStyle, 'minimal');
+  assertEqual(normalizePrefs({ glyphStyle: 'invalid' }).glyphStyle, DEFAULT_PREFS.glyphStyle);
+});
+
+test('BambooLayer, GalaxyLayer, and MatrixLayer render cleanly, interact, and export high-res PNG wallpaper', () => {
+  const scratch = document.createElement('canvas');
+  scratch.width = 640;
+  scratch.height = 400;
+  const ctx = scratch.getContext('2d');
+  const atlas = new GlyphAtlas(1, 'classic');
+
+  const bamboo = new BambooLayer(640, 400);
+  assert(bamboo.getStalkCount() >= 20, 'BambooLayer should build multi-depth culms');
+  assert(bamboo.getRaindropCount() >= 100, 'BambooLayer should initialize rain streaks');
+  bamboo.setPointer(180, 200, true);
+  bamboo.triggerGust(320, 240);
+  bamboo.triggerMonsoonBloom(12);
+  assertEqual(bamboo.isMonsoonBloomActive(), true);
+  bamboo.update(0.05, 1.0);
+  bamboo.render(ctx, atlas, 1.0, 'night', false);
+  bamboo.render(ctx, atlas, 1.05, 'night', true);
+  bamboo.resize(800, 500);
+
+  const galaxy = new GalaxyLayer(640, 400);
+  assert(galaxy.getStarCount() >= 100, 'GalaxyLayer should populate background starfield');
+  assert(galaxy.getArmParticleCount() >= 600, 'GalaxyLayer should populate 3D spiral arms');
+  galaxy.setPointer(400, 180, true);
+  galaxy.triggerPulse(320, 200, 14);
+  galaxy.triggerNebulaBloom(12);
+  assertEqual(galaxy.isNebulaBloomActive(), true);
+  galaxy.update(0.05, 1.0);
+  galaxy.render(ctx, atlas, 1.0, 'night', false);
+  galaxy.render(ctx, atlas, 1.05, 'night', true);
+  galaxy.resize(800, 500);
+
+  const matrix = new MatrixLayer(640, 400);
+  assert(matrix.getStreamCount() >= 12, 'MatrixLayer should create digital rain columns');
+  assert(matrix.getBuildingCount() >= 6, 'MatrixLayer should generate Neo-Tokyo skyline');
+  matrix.setPointer(240, 220, true);
+  matrix.triggerGlitch(320, 200);
+  matrix.triggerCyberOverdrive(12);
+  assertEqual(matrix.isOverdriveActive(), true);
+  matrix.update(0.05, 1.0);
+  matrix.render(ctx, atlas, 1.0, 'night', false);
+  matrix.render(ctx, atlas, 1.05, 'night', true);
+  matrix.resize(800, 500);
+
+  // Integration through PondEcosystem + KoiPondEngine + Wallpaper Export
+  const eco = new PondEcosystem(640, 400, { biome: 'bamboo' });
+  const engine = new KoiPondEngine(scratch, atlas, eco, { fishCount: 6, ecoMode: 'off' });
+  try {
+    for (const biome of ['bamboo', 'galaxy', 'matrix']) {
+      eco.setBiome(biome);
+      assertEqual(eco.isNonAquaticBiome(), true, `${biome} must be classified as non-aquatic`);
+      eco.triggerCherryBlossomShower(10);
+      engine.dropFood(300, 200);
+      engine.dropMultipleFood(6);
+      eco.update(0.05);
+      engine.render();
+    }
+
+    const fname = buildWallpaperFilename('galaxy', new Date(2026, 11, 14, 23, 15, 5));
+    assertEqual(fname, 'ascii-koi-galaxy-20261214-231505.png');
+
+    const wpCanvas = renderWallpaperCanvas({ engine, atlas, targetScale: 2 });
+    assert(wpCanvas.width >= engine.width, 'Wallpaper canvas must be at least logical width');
+    assert(wpCanvas.height >= engine.height, 'Wallpaper canvas must be at least logical height');
+    const sample = wpCanvas.getContext('2d').getImageData(0, 0, 16, 16).data;
+    assert(sample[3] === 255, 'Exported PNG wallpaper must be opaque with background atmosphere');
+  } finally {
+    engine.destroy();
+  }
 });
 
 const DAILY_FOCUS_STORAGE_KEY_MOCK = 'unused_extra_key';

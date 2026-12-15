@@ -24,8 +24,11 @@ export function createBiomePopoverController(options) {
     if (biome === 'reef') return { label: t('biomeReef'), swatchClass: 'swatch swatch-reef' };
     if (biome === 'winter') return { label: t('biomeWinter'), swatchClass: 'swatch swatch-winter' };
     if (biome === 'space') return { label: t('biomeSpace'), swatchClass: 'swatch swatch-space' };
+    if (biome === 'galaxy') return { label: t('biomeGalaxy'), swatchClass: 'swatch swatch-galaxy' };
     if (biome === 'aurora') return { label: t('biomeAurora'), swatchClass: 'swatch swatch-aurora' };
     if (biome === 'wave') return { label: t('biomeWave'), swatchClass: 'swatch swatch-wave' };
+    if (biome === 'bamboo') return { label: t('biomeBamboo'), swatchClass: 'swatch swatch-bamboo' };
+    if (biome === 'matrix') return { label: t('biomeMatrix'), swatchClass: 'swatch swatch-matrix' };
     return { label: t('biomePond'), swatchClass: 'swatch swatch-pond' };
   }
 

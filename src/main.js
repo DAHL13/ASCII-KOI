@@ -29,6 +29,7 @@ import { createBiomePopoverController } from './ui/biome-popover.js';
 import { createFaunaPopoverController } from './ui/fauna-popover.js';
 import { createSettingsModalController } from './ui/settings-modal.js';
 import { createTopBarAutoDimController } from './ui/topbar-autodim.js';
+import { exportWallpaperPng } from './ui/wallpaper-export.js';
 import { createZenController } from './ui/zen-mode.js';
 
 const BIOME_CONFIG = {
@@ -52,6 +53,10 @@ const BIOME_CONFIG = {
     titleKey: 'pageTitleSpace',
     defaults: { lilies: false, currents: false, plankton: false, kelp: false, jellyfish: false, school: false, snow: false }
   },
+  galaxy: {
+    titleKey: 'pageTitleGalaxy',
+    defaults: { lilies: false, currents: false, plankton: false, kelp: false, jellyfish: false, school: false, snow: false }
+  },
   aurora: {
     titleKey: 'pageTitleAurora',
     defaults: { lilies: false, currents: false, plankton: false, kelp: false, jellyfish: false, school: false, snow: false }
@@ -59,11 +64,21 @@ const BIOME_CONFIG = {
   wave: {
     titleKey: 'pageTitleWave',
     defaults: { lilies: false, currents: false, plankton: false, kelp: false, jellyfish: false, school: false, snow: false }
+  },
+  bamboo: {
+    titleKey: 'pageTitleBamboo',
+    defaults: { lilies: false, currents: false, plankton: false, kelp: false, jellyfish: false, school: false, snow: false }
+  },
+  matrix: {
+    titleKey: 'pageTitleMatrix',
+    defaults: { lilies: false, currents: false, plankton: false, kelp: false, jellyfish: false, school: false, snow: false }
   }
 };
 
+const NON_AQUATIC_BIOMES = new Set(['space', 'galaxy', 'aurora', 'wave', 'bamboo', 'matrix']);
+
 function isNonAquaticBiome(biome) {
-  return biome === 'space' || biome === 'aurora' || biome === 'wave';
+  return NON_AQUATIC_BIOMES.has(biome);
 }
 
 let activeApp = null;
@@ -117,6 +132,7 @@ export function initApp() {
   const perfText = document.getElementById('perf-text');
   const zenBtn = document.getElementById('zen-btn');
   const zenExitBtn = document.getElementById('zen-exit-btn');
+  const zenWallpaperBtn = document.getElementById('zen-wallpaper-btn');
   const zenToast = document.getElementById('zen-toast');
   const settingsBtn = document.getElementById('settings-btn');
   const clockWrap = document.getElementById('clock-wrap');
@@ -160,6 +176,7 @@ export function initApp() {
   const clockFormatButtons = Array.from(document.querySelectorAll('.clock-format-btn'));
   const settingsShowFocus = document.getElementById('settings-show-focus');
   const ecoModeButtons = Array.from(document.querySelectorAll('.eco-mode-btn'));
+  const glyphStyleButtons = Array.from(document.querySelectorAll('.glyph-style-btn'));
   const customBangList = document.getElementById('custom-bang-list');
   const bangAddForm = document.getElementById('bang-add-form');
   const bangPrefixInput = document.getElementById('bang-prefix-input');
@@ -188,7 +205,7 @@ export function initApp() {
   let settingsCtrl = null;
   let smartSearch = null;
 
-  const atlas = new GlyphAtlas(window.devicePixelRatio || 1);
+  const atlas = new GlyphAtlas(window.devicePixelRatio || 1, prefs.glyphStyle);
 
   const ecosystem = new PondEcosystem(window.innerWidth, window.innerHeight, {
     timeMode: prefs.timeMode,
@@ -252,6 +269,7 @@ export function initApp() {
     faunaPopover.inert = zen || !faunaCtrl || !faunaCtrl.isOpen() || modal;
     if (biomePopover) biomePopover.inert = zen || !biomeCtrl || !biomeCtrl.isOpen() || modal;
     zenExitBtn.inert = !zen || modal;
+    if (zenWallpaperBtn) zenWallpaperBtn.inert = !zen || modal;
     if (topBarDimCtrl) topBarDimCtrl.sync();
   }
 
@@ -376,29 +394,27 @@ export function initApp() {
       document.title = nextTitle;
     }
 
-    const isSpace = prefs.biome === 'space';
-    const isAurora = prefs.biome === 'aurora';
-    const isWave = prefs.biome === 'wave';
+    const sceneActionMap = {
+      space: { label: 'spacePulseBtn', title: 'spacePulseBtnTitle', hint: 'spaceHintPrefix' },
+      galaxy: { label: 'galaxyPulseBtn', title: 'galaxyPulseBtnTitle', hint: 'galaxyHintPrefix' },
+      aurora: { label: 'auroraPulseBtn', title: 'auroraPulseBtnTitle', hint: 'auroraHintPrefix' },
+      wave: { label: 'waveSwellBtn', title: 'waveSwellBtnTitle', hint: 'waveHintPrefix' },
+      bamboo: { label: 'bambooGustBtn', title: 'bambooGustBtnTitle', hint: 'bambooHintPrefix' },
+      matrix: { label: 'matrixSurgeBtn', title: 'matrixSurgeBtnTitle', hint: 'matrixHintPrefix' }
+    };
+    const actionKeys = sceneActionMap[prefs.biome] || {
+      label: 'feedBtn',
+      title: 'feedBtnTitle',
+      hint: 'pondHintPrefix'
+    };
     if (feedBtnLabel) {
-      feedBtnLabel.textContent = t(
-        isSpace ? 'spacePulseBtn' : isAurora ? 'auroraPulseBtn' : isWave ? 'waveSwellBtn' : 'feedBtn'
-      );
+      feedBtnLabel.textContent = t(actionKeys.label);
     }
     if (feedBtn) {
-      feedBtn.title = t(
-        isSpace
-          ? 'spacePulseBtnTitle'
-          : isAurora
-            ? 'auroraPulseBtnTitle'
-            : isWave
-              ? 'waveSwellBtnTitle'
-              : 'feedBtnTitle'
-      );
+      feedBtn.title = t(actionKeys.title);
     }
     if (pondHintPrefix) {
-      pondHintPrefix.textContent = t(
-        isSpace ? 'spaceHintPrefix' : isAurora ? 'auroraHintPrefix' : isWave ? 'waveHintPrefix' : 'pondHintPrefix'
-      );
+      pondHintPrefix.textContent = t(actionKeys.hint);
     }
 
     if (biomeCtrl) {
@@ -676,6 +692,7 @@ export function initApp() {
     applyClockVisibility(prefs.showClock);
     applyPerfVisibility(prefs.showPerf);
     zenCtrl.apply(prefs.zenMode, false);
+    atlas.setGlyphStyle(prefs.glyphStyle);
     engine.setEcoMode(prefs.ecoMode);
     clockCtrl.applyPrefs(prefs);
     if (pomodoro) {
@@ -703,6 +720,7 @@ export function initApp() {
     clockFormatButtons,
     showFocusCheckbox: settingsShowFocus,
     ecoModeButtons,
+    glyphStyleButtons,
     bangListEl: customBangList,
     bangFormEl: bangAddForm,
     bangPrefixInput,
@@ -716,6 +734,7 @@ export function initApp() {
     getPrefs: () => prefs,
     onPrefsPatch: (patch) => {
       prefs = normalizePrefs({ ...prefs, ...patch });
+      atlas.setGlyphStyle(prefs.glyphStyle);
       engine.setEcoMode(prefs.ecoMode);
       clockCtrl.applyPrefs(prefs);
       persistPrefs();
@@ -787,6 +806,27 @@ export function initApp() {
   perfBtn.addEventListener('click', () => applyPerfVisibility(!prefs.showPerf));
   zenBtn.addEventListener('click', () => zenCtrl.apply(!prefs.zenMode, !prefs.zenMode));
   zenExitBtn.addEventListener('click', () => zenCtrl.apply(false, false));
+
+  let wallpaperExportBusy = false;
+  const onWallpaperDownload = async () => {
+    if (wallpaperExportBusy) return;
+    wallpaperExportBusy = true;
+    try {
+      const res = await exportWallpaperPng({
+        engine,
+        atlas,
+        biome: prefs.biome
+      });
+      if (res && res.ok) {
+        zenCtrl.showToastMessage(t('zenWallpaperSaved'));
+      }
+    } finally {
+      wallpaperExportBusy = false;
+    }
+  };
+  if (zenWallpaperBtn) {
+    zenWallpaperBtn.addEventListener('click', onWallpaperDownload);
+  }
 
   const onCanvasClick = (e) => {
     if ((faunaCtrl && faunaCtrl.isOpen()) || (biomeCtrl && biomeCtrl.isOpen())) {
@@ -881,6 +921,9 @@ export function initApp() {
       document.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('resize', scheduleObstacleSync);
       document.removeEventListener('keydown', onKeyDown);
+      if (zenWallpaperBtn) {
+        zenWallpaperBtn.removeEventListener('click', onWallpaperDownload);
+      }
       unsubscribeSync();
       engine.destroy();
       clockCtrl.destroy();

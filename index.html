@@ -330,20 +330,23 @@
       </div>
       <div class="biome-grid biome-grid-panoramic" role="group" aria-label="Cosmos y horizontes" data-i18n-aria-label="biomeGroupPanoramic">
         <button type="button" class="biome-btn biome-card-panoramic biome-card-featured" data-biome="space" aria-pressed="false" title="Agujero negro luminoso en arte ASCII y campo de estrellas" data-i18n-title="biomeSpaceTitle">
-          <span class="biome-preview biome-preview-space" aria-hidden="true">
-            <span class="biome-preview-ring"></span>
-            <span class="biome-preview-glyphs">·:*#@*:·</span>
-          </span>
+          <span class="biome-preview biome-preview-space" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeSpaceCardTitle">Agujero Negro ASCII</span>
             <span class="species-desc" data-i18n="biomeSpaceDesc">Disco de acreción gravitacional y estrellas</span>
           </span>
         </button>
 
-        <button type="button" class="biome-btn biome-card-panoramic biome-card-aurora" data-biome="aurora" aria-pressed="false" title="Aurora boreal nocturna en ASCII sobre cordillera alpina" data-i18n-title="biomeAuroraTitle">
-          <span class="biome-preview biome-preview-aurora" aria-hidden="true">
-            <span class="biome-preview-glyphs">≈~^*~≈</span>
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-galaxy" data-biome="galaxy" aria-pressed="false" title="Galaxia espiral 3D y nebulosa luminosa en arte ASCII" data-i18n-title="biomeGalaxyTitle">
+          <span class="biome-preview biome-preview-galaxy" aria-hidden="true"></span>
+          <span class="species-info">
+            <span class="species-name" data-i18n="biomeGalaxyCardTitle">Galaxia Espiral 3D</span>
+            <span class="species-desc" data-i18n="biomeGalaxyDesc">Brazos espirales 3D, nebulosa y cometas</span>
           </span>
+        </button>
+
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-aurora" data-biome="aurora" aria-pressed="false" title="Aurora boreal nocturna en ASCII sobre cordillera alpina" data-i18n-title="biomeAuroraTitle">
+          <span class="biome-preview biome-preview-aurora" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeAuroraCardTitle">Aurora Boreal</span>
             <span class="species-desc" data-i18n="biomeAuroraDesc">Cortinas luminosas y montañas nocturnas</span>
@@ -351,12 +354,26 @@
         </button>
 
         <button type="button" class="biome-btn biome-card-panoramic biome-card-wave" data-biome="wave" aria-pressed="false" title="La Gran Ola de Kanagawa en 3D con movimiento oceánico natural" data-i18n-title="biomeWaveTitle">
-          <span class="biome-preview biome-preview-wave" aria-hidden="true">
-            <span class="biome-preview-glyphs">~≈^≈~</span>
-          </span>
+          <span class="biome-preview biome-preview-wave" aria-hidden="true"></span>
           <span class="species-info">
             <span class="species-name" data-i18n="biomeWaveCardTitle">Gran Ola · Kanagawa 3D</span>
             <span class="species-desc" data-i18n="biomeWaveDesc">Oleaje 3D natural, espuma, barcas y Monte Fuji</span>
+          </span>
+        </button>
+
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-bamboo" data-biome="bamboo" aria-pressed="false" title="Bosque de bambú japonés bajo lluvia suave y niebla" data-i18n-title="biomeBambooTitle">
+          <span class="biome-preview biome-preview-bamboo" aria-hidden="true"></span>
+          <span class="species-info">
+            <span class="species-name" data-i18n="biomeBambooCardTitle">Bosque de Bambú</span>
+            <span class="species-desc" data-i18n="biomeBambooDesc">Cañas bajo lluvia, niebla y linterna zen</span>
+          </span>
+        </button>
+
+        <button type="button" class="biome-btn biome-card-panoramic biome-card-matrix" data-biome="matrix" aria-pressed="false" title="Lluvia digital Matrix y horizonte neón de Tokio" data-i18n-title="biomeMatrixTitle">
+          <span class="biome-preview biome-preview-matrix" aria-hidden="true"></span>
+          <span class="species-info">
+            <span class="species-name" data-i18n="biomeMatrixCardTitle">Matrix · Tokio Neón</span>
+            <span class="species-desc" data-i18n="biomeMatrixDesc">Cascada digital katakana y horizonte neón</span>
           </span>
         </button>
       </div>
@@ -574,6 +591,15 @@
           </div>
         </div>
 
+        <div class="settings-row">
+          <span class="settings-label" data-i18n="settingsGlyphStyle">Estilo de caracteres ASCII</span>
+          <div class="settings-seg-group" role="group" aria-label="Estilo de caracteres ASCII" data-i18n-aria-label="settingsGlyphStyle">
+            <button type="button" class="glyph-style-btn is-active" data-glyph-style="classic" aria-pressed="true" title="Arte ASCII clásico con caracteres variados" data-i18n="glyphStyleClassic" data-i18n-title="glyphStyleClassicTitle">Clásico</button>
+            <button type="button" class="glyph-style-btn" data-glyph-style="blocks" aria-pressed="false" title="Bloques Unicode de sombreado ░▒▓█" data-i18n="glyphStyleBlocks" data-i18n-title="glyphStyleBlocksTitle">Bloques ░▒▓</button>
+            <button type="button" class="glyph-style-btn" data-glyph-style="minimal" aria-pressed="false" title="Trazos finos y matriz de puntos minimalista" data-i18n="glyphStyleMinimal" data-i18n-title="glyphStyleMinimalTitle">Minimalista</button>
+          </div>
+        </div>
+
         <p class="settings-shortcuts-hint"><strong data-i18n="settingsShortcutsTitle">Atajos de teclado</strong>: <span data-i18n="settingsShortcutsBody">/ Buscar · F Alimentar · R Lluvia · B Fondo · P Pomodoro · Z Zen · Esc Cerrar</span></p>
       </section>
 
@@ -602,14 +628,25 @@
     </div>
   </div>
 
-  <button type="button" id="zen-exit-btn" class="zen-exit-btn" title="Salir del Modo Zen (Esc / Z)" aria-label="Salir del Modo Zen" data-i18n-title="zenExitTitle" data-i18n-aria-label="zenExitAria">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M3 3l18 18" />
-      <path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c5.7 0 9.5 6.5 9.5 6.5a16.8 16.8 0 0 1-3.1 4" />
-      <path d="M6.5 6.9C4 8.7 2.5 12 2.5 12s3.8 6.5 9.5 6.5c1.7 0 3.3-.5 4.7-1.2" />
-    </svg>
-    <span data-i18n="zenExitText">Salir de Zen</span>
-  </button>
+  <div class="zen-controls">
+    <button type="button" id="zen-wallpaper-btn" class="zen-wallpaper-btn" title="Descargar captura actual en PNG de alta resolución" aria-label="Descargar fondo de pantalla PNG" data-i18n-title="zenWallpaperTitle" data-i18n-aria-label="zenWallpaperAria">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3v12" />
+        <path d="m7 10 5 5 5-5" />
+        <path d="M5 19h14" />
+      </svg>
+      <span data-i18n="zenWallpaperText">Wallpaper PNG</span>
+    </button>
+
+    <button type="button" id="zen-exit-btn" class="zen-exit-btn" title="Salir del Modo Zen (Esc / Z)" aria-label="Salir del Modo Zen" data-i18n-title="zenExitTitle" data-i18n-aria-label="zenExitAria">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 3l18 18" />
+        <path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c5.7 0 9.5 6.5 9.5 6.5a16.8 16.8 0 0 1-3.1 4" />
+        <path d="M6.5 6.9C4 8.7 2.5 12 2.5 12s3.8 6.5 9.5 6.5c1.7 0 3.3-.5 4.7-1.2" />
+      </svg>
+      <span data-i18n="zenExitText">Salir de Zen</span>
+    </button>
+  </div>
 
   <div id="zen-toast" class="zen-toast" role="status" aria-live="polite">
     <span data-i18n="zenToastPrefix">Modo Zen · Pulsa</span> <kbd>Esc</kbd> <span data-i18n="zenToastSuffix">o mueve el cursor arriba a la derecha para volver</span>

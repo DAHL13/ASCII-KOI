@@ -144,7 +144,8 @@
 }
 
 .clock-format-btn,
-.eco-mode-btn {
+.eco-mode-btn,
+.glyph-style-btn {
   padding: 5px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid transparent;
@@ -159,12 +160,14 @@
 }
 
 .clock-format-btn:hover,
-.eco-mode-btn:hover {
+.eco-mode-btn:hover,
+.glyph-style-btn:hover {
   color: var(--text-primary);
 }
 
 .clock-format-btn.is-active,
-.eco-mode-btn.is-active {
+.eco-mode-btn.is-active,
+.glyph-style-btn.is-active {
   background: var(--surface-seg-thumb);
   color: var(--text-primary);
   border-color: transparent;

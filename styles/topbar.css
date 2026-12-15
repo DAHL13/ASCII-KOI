@@ -363,6 +363,18 @@ html[data-space-palette="violet"] .biome-trigger-btn .swatch-space {
   background: linear-gradient(135deg, #0f2b5c 10%, #2e6fb3 55%, #f6fbff 100%);
 }
 
+.swatch-bamboo {
+  background: linear-gradient(135deg, #0f3d2e 10%, #2fa374 58%, #fde68a 100%);
+}
+
+.swatch-galaxy {
+  background: radial-gradient(circle, #fffef2 15%, #22d3ee 52%, #a78bfa 100%);
+}
+
+.swatch-matrix {
+  background: linear-gradient(135deg, #064e3b 10%, #4ade80 56%, #f472b6 100%);
+}
+
 .swatch-day {
   background: linear-gradient(135deg, #bae6fd, #38bdf8);
 }
@@ -392,7 +404,25 @@ html[data-biome="wave"] .pill-divider-fish,
 html[data-biome="wave"] .solar-selector,
 html[data-biome="wave"] .pill-divider-solar,
 html[data-biome="wave"] .control-toggles,
-html[data-biome="wave"] .pill-divider-scene {
+html[data-biome="wave"] .pill-divider-scene,
+html[data-biome="bamboo"] .control-fish,
+html[data-biome="bamboo"] .pill-divider-fish,
+html[data-biome="bamboo"] .solar-selector,
+html[data-biome="bamboo"] .pill-divider-solar,
+html[data-biome="bamboo"] .control-toggles,
+html[data-biome="bamboo"] .pill-divider-scene,
+html[data-biome="galaxy"] .control-fish,
+html[data-biome="galaxy"] .pill-divider-fish,
+html[data-biome="galaxy"] .solar-selector,
+html[data-biome="galaxy"] .pill-divider-solar,
+html[data-biome="galaxy"] .control-toggles,
+html[data-biome="galaxy"] .pill-divider-scene,
+html[data-biome="matrix"] .control-fish,
+html[data-biome="matrix"] .pill-divider-fish,
+html[data-biome="matrix"] .solar-selector,
+html[data-biome="matrix"] .pill-divider-solar,
+html[data-biome="matrix"] .control-toggles,
+html[data-biome="matrix"] .pill-divider-scene {
   display: none;
 }
 

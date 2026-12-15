@@ -17,9 +17,21 @@ export const MAX_RECENT_SITES = 50;
 export const MAX_USERNAME_LEN = 32;
 export const MAX_DAILY_FOCUS_LEN = 120;
 
-export const BIOME_KEYS = ['pond', 'ocean', 'reef', 'winter', 'space', 'aurora', 'wave'];
+export const BIOME_KEYS = [
+  'pond',
+  'ocean',
+  'reef',
+  'winter',
+  'space',
+  'galaxy',
+  'aurora',
+  'wave',
+  'bamboo',
+  'matrix'
+];
 export const SPACE_PALETTE_KEYS = ['gold', 'quasar', 'violet'];
 export const SPACE_ORBIT_SPEEDS = [0, 0.5, 1, 2];
+export const GLYPH_STYLE_KEYS = ['classic', 'blocks', 'minimal'];
 export const ENV_KEYS = ['lilies', 'currents', 'plankton', 'kelp', 'jellyfish', 'school', 'snow'];
 export const SPECIES_KEYS = ['koi', 'turtle', 'whaleShark', 'hammerhead', 'mantaRay', 'giantCarp'];
 
@@ -28,6 +40,7 @@ export const DEFAULT_PREFS = {
   biome: 'pond',
   spacePalette: 'gold',
   spaceOrbitSpeed: 1,
+  glyphStyle: 'classic',
   species: {
     koi: true,
     turtle: false,

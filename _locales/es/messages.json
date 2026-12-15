@@ -26,6 +26,15 @@
   "pageTitleWave": {
     "message": "Nueva pestaña · Gran Ola 3D"
   },
+  "pageTitleBamboo": {
+    "message": "Nueva pestaña · Bosque de Bambú"
+  },
+  "pageTitleGalaxy": {
+    "message": "Nueva pestaña · Galaxia Espiral 3D"
+  },
+  "pageTitleMatrix": {
+    "message": "Nueva pestaña · Matrix Tokio Neón"
+  },
   "perfPlaceholder": {
     "message": "-- FPS · -- ms"
   },
@@ -185,6 +194,42 @@
   "biomeWaveTitle": {
     "message": "La Gran Ola de Kanagawa en 3D con movimiento oceánico natural"
   },
+  "biomeBamboo": {
+    "message": "Bambú"
+  },
+  "biomeBambooCardTitle": {
+    "message": "Bosque de Bambú"
+  },
+  "biomeBambooDesc": {
+    "message": "Cañas bajo lluvia, niebla y linterna zen"
+  },
+  "biomeBambooTitle": {
+    "message": "Bosque de bambú japonés bajo lluvia suave y niebla"
+  },
+  "biomeGalaxy": {
+    "message": "Galaxia"
+  },
+  "biomeGalaxyCardTitle": {
+    "message": "Galaxia Espiral 3D"
+  },
+  "biomeGalaxyDesc": {
+    "message": "Brazos espirales 3D, nebulosa y cometas"
+  },
+  "biomeGalaxyTitle": {
+    "message": "Galaxia espiral 3D y nebulosa luminosa en arte ASCII"
+  },
+  "biomeMatrix": {
+    "message": "Matrix"
+  },
+  "biomeMatrixCardTitle": {
+    "message": "Matrix · Tokio Neón"
+  },
+  "biomeMatrixDesc": {
+    "message": "Cascada digital katakana y horizonte neón"
+  },
+  "biomeMatrixTitle": {
+    "message": "Lluvia digital Matrix y horizonte neón de Tokio"
+  },
   "spacePaletteLabel": {
     "message": "Paleta estelar"
   },
@@ -247,6 +292,24 @@
   },
   "waveSwellBtnTitle": {
     "message": "Lanzar gran marejada oceánica en 3D (F)"
+  },
+  "bambooGustBtn": {
+    "message": "Brisa"
+  },
+  "bambooGustBtnTitle": {
+    "message": "Enviar ráfaga de viento monzónico por el bosque (F)"
+  },
+  "galaxyPulseBtn": {
+    "message": "Nova"
+  },
+  "galaxyPulseBtnTitle": {
+    "message": "Detonar supernova y onda estelar en la galaxia (F)"
+  },
+  "matrixSurgeBtn": {
+    "message": "Glitch"
+  },
+  "matrixSurgeBtnTitle": {
+    "message": "Disparar escaneo digital y pulso neón en Tokio (F)"
   },
   "stonesToggleTitle": {
     "message": "Mostrar u ocultar piedras de río"
@@ -387,12 +450,7 @@
     "message": "Buscar en la web, sitio, URL o !gh !yt !r !mdn !so !w..."
   },
   "searchInLabel": {
-    "message": "Buscar en $A1$...",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Buscar en $1..."
   },
   "searchSubmitAria": {
     "message": "Buscar"
@@ -401,12 +459,7 @@
     "message": "Clic o Backspace para quitar prefijo"
   },
   "bangRemoveAria": {
-    "message": "Quitar prefijo $A1$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Quitar prefijo $1"
   },
   "bangSuggestAria": {
     "message": "Sugerencias de sitios y prefijos bang"
@@ -424,12 +477,7 @@
     "message": "Quitar de recientes"
   },
   "siteRemoveRecentAria": {
-    "message": "Quitar $A1$ de recientes",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Quitar $1 de recientes"
   },
   "siteSuggestHint": {
     "message": "↑↓ elegir · Tab completar · Enter nueva pestaña"
@@ -445,6 +493,15 @@
   },
   "waveHintPrefix": {
     "message": "Clic para oleada o tecla F para marejada · Prefijos:"
+  },
+  "bambooHintPrefix": {
+    "message": "Clic para brisa o tecla F para monzón · Prefijos:"
+  },
+  "galaxyHintPrefix": {
+    "message": "Clic para estallido o tecla F para supernova · Prefijos:"
+  },
+  "matrixHintPrefix": {
+    "message": "Clic para glitch o tecla F para pulso neón · Prefijos:"
   },
   "dailyFocusPlaceholder": {
     "message": "¿Cuál es tu enfoque principal hoy?"
@@ -486,36 +543,16 @@
     "message": "Mover a la derecha"
   },
   "stoneMoveLeftAria": {
-    "message": "Mover $A1$ a la izquierda",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Mover $1 a la izquierda"
   },
   "stoneMoveRightAria": {
-    "message": "Mover $A1$ a la derecha",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Mover $1 a la derecha"
   },
   "stoneEditOneAria": {
-    "message": "Editar $A1$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Editar $1"
   },
   "stoneDeleteOneAria": {
-    "message": "Eliminar $A1$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Eliminar $1"
   },
   "stoneFieldName": {
     "message": "Nombre corto"
@@ -598,6 +635,15 @@
   "pomoStatusCompleteWave": {
     "message": "¡Sesión completada! 🌊"
   },
+  "pomoStatusCompleteBamboo": {
+    "message": "¡Sesión completada! 🎋"
+  },
+  "pomoStatusCompleteGalaxy": {
+    "message": "¡Sesión completada! 🌌"
+  },
+  "pomoStatusCompleteMatrix": {
+    "message": "¡Sesión completada! ⚡"
+  },
   "pomoStatusReady": {
     "message": "Listo para enfocar"
   },
@@ -612,6 +658,15 @@
   },
   "pomoStatusWave": {
     "message": "Marea y cerezo 🌊"
+  },
+  "pomoStatusBamboo": {
+    "message": "Monzón de bambú 🎋"
+  },
+  "pomoStatusGalaxy": {
+    "message": "Floración nebular 🌌"
+  },
+  "pomoStatusMatrix": {
+    "message": "Sobrecarga neón ⚡"
   },
   "pomoStart": {
     "message": "Iniciar"
@@ -654,6 +709,24 @@
   },
   "pomoTestWaveAria": {
     "message": "Probar gran marejada"
+  },
+  "pomoTestBambooTitle": {
+    "message": "Previsualizar monzón esmeralda en el bambú"
+  },
+  "pomoTestBambooAria": {
+    "message": "Probar monzón de bambú"
+  },
+  "pomoTestGalaxyTitle": {
+    "message": "Previsualizar floración nebular y cometas"
+  },
+  "pomoTestGalaxyAria": {
+    "message": "Probar floración nebular"
+  },
+  "pomoTestMatrixTitle": {
+    "message": "Previsualizar sobrecarga neón Matrix"
+  },
+  "pomoTestMatrixAria": {
+    "message": "Probar sobrecarga neón"
   },
   "pomoDocFocus": {
     "message": "Enfoque"
@@ -709,6 +782,27 @@
   "ecoOffTitle": {
     "message": "Máxima fluidez y brillo ASCII activados siempre"
   },
+  "settingsGlyphStyle": {
+    "message": "Estilo de caracteres ASCII"
+  },
+  "glyphStyleClassic": {
+    "message": "Clásico"
+  },
+  "glyphStyleClassicTitle": {
+    "message": "Arte ASCII clásico con caracteres variados"
+  },
+  "glyphStyleBlocks": {
+    "message": "Bloques ░▒▓"
+  },
+  "glyphStyleBlocksTitle": {
+    "message": "Bloques Unicode de sombreado ░▒▓█"
+  },
+  "glyphStyleMinimal": {
+    "message": "Minimalista"
+  },
+  "glyphStyleMinimalTitle": {
+    "message": "Trazos finos y matriz de puntos minimalista"
+  },
   "settingsShortcutsTitle": {
     "message": "Atajos de teclado"
   },
@@ -740,12 +834,7 @@
     "message": "Añadir"
   },
   "bangDeleteAria": {
-    "message": "Eliminar prefijo $A1$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Eliminar prefijo $1"
   },
   "bangInvalidError": {
     "message": "Prefijo inválido, reservado o URL sin HTTPS válido (ej. !npm + https://www.npmjs.com/search?q={q})."
@@ -783,6 +872,18 @@
   "zenExitText": {
     "message": "Salir de Zen"
   },
+  "zenWallpaperTitle": {
+    "message": "Descargar captura actual en PNG de alta resolución"
+  },
+  "zenWallpaperAria": {
+    "message": "Descargar fondo de pantalla PNG"
+  },
+  "zenWallpaperText": {
+    "message": "Wallpaper PNG"
+  },
+  "zenWallpaperSaved": {
+    "message": "Wallpaper PNG descargado en alta resolución"
+  },
   "zenToastPrefix": {
     "message": "Modo Zen · Pulsa"
   },
@@ -799,15 +900,7 @@
     "message": "Buenas noches"
   },
   "greetingWithName": {
-    "message": "$A1$, $A2$",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      },
-      "a2": {
-        "content": "$2"
-      }
-    }
+    "message": "$1, $2"
   },
   "speciesKoiShort": {
     "message": "Koi"
@@ -828,47 +921,21 @@
     "message": "Carpa"
   },
   "faunaMulti": {
-    "message": "Fauna ($A1$)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Fauna ($1)"
   },
   "faunaZero": {
     "message": "Fauna (0)"
   },
   "sliderValuetextNone": {
-    "message": "Densidad $A1$, 0 criaturas activas (sin especies seleccionadas)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      }
-    }
+    "message": "Densidad $1, 0 criaturas activas (sin especies seleccionadas)"
   },
   "sliderValuetextActive": {
-    "message": "Densidad $A1$ ($A2$ criaturas activas)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      },
-      "a2": {
-        "content": "$2"
-      }
-    }
+    "message": "Densidad $1 ($2 criaturas activas)"
   },
   "sliderTitleNone": {
     "message": "Sin especies activas"
   },
   "sliderTitleActive": {
-    "message": "$A1$ criaturas activas (densidad $A2$)",
-    "placeholders": {
-      "a1": {
-        "content": "$1"
-      },
-      "a2": {
-        "content": "$2"
-      }
-    }
+    "message": "$1 criaturas activas (densidad $2)"
   }
 }

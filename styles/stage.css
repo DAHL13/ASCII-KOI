@@ -207,11 +207,19 @@ body.zen-mode .hero-card {
   pointer-events: none;
 }
 
-.zen-exit-btn {
+.zen-controls {
   position: fixed;
   top: 14px;
   right: 16px;
   z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.zen-exit-btn,
+.zen-wallpaper-btn {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -235,7 +243,9 @@ body.zen-mode .hero-card {
 }
 
 html[data-zen="true"] .zen-exit-btn,
-body.zen-mode .zen-exit-btn {
+body.zen-mode .zen-exit-btn,
+html[data-zen="true"] .zen-wallpaper-btn,
+body.zen-mode .zen-wallpaper-btn {
   opacity: 0.72;
   pointer-events: auto;
   transform: translateY(0);
@@ -246,7 +256,13 @@ body.zen-mode.zen-ui-peek .zen-exit-btn,
 html[data-zen="true"] .zen-exit-btn:hover,
 body.zen-mode .zen-exit-btn:hover,
 html[data-zen="true"] .zen-exit-btn:focus-visible,
-body.zen-mode .zen-exit-btn:focus-visible {
+body.zen-mode .zen-exit-btn:focus-visible,
+html[data-zen="true"].zen-ui-peek .zen-wallpaper-btn,
+body.zen-mode.zen-ui-peek .zen-wallpaper-btn,
+html[data-zen="true"] .zen-wallpaper-btn:hover,
+body.zen-mode .zen-wallpaper-btn:hover,
+html[data-zen="true"] .zen-wallpaper-btn:focus-visible,
+body.zen-mode .zen-wallpaper-btn:focus-visible {
   opacity: 1;
   color: var(--text-primary);
   border-color: var(--border-glass-strong);

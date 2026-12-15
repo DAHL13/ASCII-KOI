@@ -2,8 +2,56 @@ export const ATLAS_CHARS = [
   '@', '#', '%', '*', '+', ':', '.', '~', '|', '/', "'", '(', ')', '·', 'o', '✿', '❀',
   '≈', '-', '>', '<', '°', '❄',
   ',', ';', '_', '=', '\\', '^', '!', 'I', 'r', 't', 'v', 'c', 'x', 'z', 'e', 'a', 's', 'n', 'u',
-  '0', 'O', 'Q', 'S', '8', 'B', 'R', 'K', 'N', 'M', 'W', '$'
+  '0', 'O', 'Q', 'S', '8', 'B', 'R', 'K', 'N', 'M', 'W', '$',
+  '1', '2', '3', '4', '5', '6', '7', '9',
+  '█', '▓', '▒', '░', '▪', '◦', '│', '─', '║', '═', '✦', '✧', '◈', '◆', '◇',
+  'ｱ', 'ｲ', 'ｳ', 'ｴ', 'ｵ', 'ｶ', 'ｷ', 'ｸ', 'ｹ', 'ｺ', 'ｻ', 'ｼ', 'ｽ', 'ｾ', 'ｿ',
+  'ﾀ', 'ﾁ', 'ﾂ', 'ﾃ', 'ﾄ', 'ﾅ', 'ﾆ', 'ﾇ', 'ﾈ', 'ﾉ', 'ﾊ', 'ﾋ', 'ﾌ', 'ﾍ', 'ﾎ',
+  'ﾏ', 'ﾐ', 'ﾑ', 'ﾒ', 'ﾓ', 'ﾔ', 'ﾕ', 'ﾖ', 'ﾗ', 'ﾘ', 'ﾙ', 'ﾚ', 'ﾛ', 'ﾜ', 'ﾝ'
 ];
+
+export const GLYPH_STYLES = Object.freeze(['classic', 'blocks', 'minimal']);
+
+const BLOCKS_CHAR_MAP = Object.freeze({
+  '@': '█', M: '█', W: '█', $: '█', N: '█', '█': '█', '◆': '█',
+  '#': '▓', B: '▓', 8: '▓', 0: '▓', O: '▓', Q: '▓', R: '▓', K: '▓', S: '▓', '▓': '▓', '║': '▓', '◈': '▓',
+  '%': '▒', '*': '▒', '+': '▒', '=': '▒', '≈': '▒', '~': '▒', '|': '▒', '!': '▒', I: '▒', '/': '▒', '\\': '▒',
+  a: '▒', e: '▒', u: '▒', n: '▒', s: '▒', x: '▒', z: '▒', c: '▒', v: '▒', r: '▒', t: '▒', o: '▒',
+  '✿': '▒', '❀': '▒', '❄': '▒', '✦': '▒', '✧': '▒', '◇': '▒', '>': '▒', '<': '▒', '^': '▒', '(': '▒', ')': '▒',
+  '▒': '▒', '│': '▒', '═': '▒',
+  ':': '░', ';': '░', '-': '░', _: '░', '°': '░', "'": '░', ',': '░', '░': '░', '─': '░', '◦': '░',
+  '.': '▪', '·': '▪', '▪': '▪'
+});
+
+const MINIMAL_CHAR_MAP = Object.freeze({
+  '@': '◦', M: '◦', W: '◦', $: '◦', N: '◦', '█': '◦', '◆': '◦', '◈': '◦',
+  '#': '+', B: '+', 8: '+', 0: '+', O: '+', Q: '+', R: '+', K: '+', S: '+', '▓': '+', '✦': '+',
+  '%': ':', '*': ':', a: ':', e: ':', u: ':', n: ':', s: ':', x: ':', z: ':', c: ':', v: ':', r: ':', t: ':',
+  o: ':', '✿': '◦', '❀': '◦', '❄': '+', '✧': '+', '◇': ':', '▒': ':',
+  '|': '│', '!': '│', I: '│', '║': '│', '│': '│',
+  '=': '─', '≈': '─', '~': '─', '-': '─', _: '─', '═': '─', '─': '─',
+  '/': '/', '\\': '\\',
+  '+': '·', '>': '·', '<': '·', '^': '·', '(': '·', ')': '·', ':': '·', ';': '·', '°': '·', '░': '·', '◦': '◦',
+  ',': '.', "'": '.', '.': '.', '·': '.', '▪': '.'
+});
+
+const BLOCK_GRADIENT = ['█', '▓', '▒', '░'];
+const MINIMAL_GRADIENT = ['◦', '+', ':', '·'];
+
+export function mapGlyphForStyle(char, style = 'classic') {
+  if (style === 'classic' || !char) return char;
+  if (style === 'blocks') {
+    const mapped = BLOCKS_CHAR_MAP[char];
+    if (mapped) return mapped;
+    return BLOCK_GRADIENT[char.charCodeAt(0) & 3];
+  }
+  if (style === 'minimal') {
+    const mapped = MINIMAL_CHAR_MAP[char];
+    if (mapped) return mapped;
+    return MINIMAL_GRADIENT[char.charCodeAt(0) & 3];
+  }
+  return char;
+}
 
 export const PALETTE_COLORS = {
   kohakuWhite: '#f4f8ff',
@@ -193,7 +241,53 @@ export const PALETTE_COLORS = {
   waveWoodLight: '#e4be7a',
   waveInk: '#030a18',
   waveFoamAqua: '#7ec4e8',
-  waveIndigoMid: '#153973'
+  waveIndigoMid: '#153973',
+
+  bambooDeep: '#09241b',
+  bambooShadow: '#0f3d2e',
+  bambooMid: '#1b664b',
+  bambooLeaf: '#2fa374',
+  bambooBright: '#6ee7b7',
+  bambooNode: '#a7f3d0',
+  bambooMist: '#99f6e4',
+  bambooLantern: '#fbbf24',
+  bambooLanternWarm: '#fde68a',
+  bambooRain: '#bae6fd',
+  bambooStone: '#1e3a34',
+
+  galaxyCore: '#fffef2',
+  galaxyGold: '#fde68a',
+  galaxyAmber: '#f59e0b',
+  galaxyRose: '#fb7185',
+  galaxyMagenta: '#e879f9',
+  galaxyViolet: '#a78bfa',
+  galaxyIndigo: '#6366f1',
+  galaxyBlue: '#38bdf8',
+  galaxyCyan: '#22d3ee',
+  galaxyTeal: '#2dd4bf',
+  galaxyDust: '#475569',
+  galaxyDeepBlue: '#1e3a8a',
+  galaxyDustDark: '#2b1840',
+  galaxyPinkBright: '#f472b6',
+  galaxyStarBlue: '#7dd3fc',
+
+  matrixHead: '#ecfdf5',
+  matrixBright: '#4ade80',
+  matrixMid: '#22c55e',
+  matrixDark: '#15803d',
+  matrixFade: '#064e3b',
+  neonCyan: '#22d3ee',
+  neonMagenta: '#f472b6',
+  neonPink: '#fb7185',
+  neonAmber: '#fbbf24',
+  tokyoTower: '#f43f5e',
+  tokyoDark: '#0b1220',
+  tokyoBuilding: '#131d33',
+  tokyoWindow: '#38bdf8',
+  tokyoSteel: '#1e293b',
+  tokyoGrid: '#334866',
+  tokyoOrange: '#fb923c',
+  tokyoPurple: '#a855f7'
 };
 
 const LOGICAL_CELL = 22;
@@ -202,7 +296,7 @@ const INITIAL_ROWS = 8;
 const FONT_SPEC = '600 12px "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace';
 
 export class GlyphAtlas {
-  constructor(dpr = window.devicePixelRatio || 1) {
+  constructor(dpr = window.devicePixelRatio || 1, glyphStyle = 'classic') {
     this.dpr = 0;
     this.cellLogical = LOGICAL_CELL;
     this.cellStepLogical = LOGICAL_CELL;
@@ -211,6 +305,7 @@ export class GlyphAtlas {
     this.actx = null;
     this.rows = INITIAL_ROWS;
     this.glowEnabled = true;
+    this.glyphStyle = GLYPH_STYLES.includes(glyphStyle) ? glyphStyle : 'classic';
     this.capacity = ATLAS_COLS * INITIAL_ROWS;
     this.nextSlot = 0;
 
@@ -259,7 +354,6 @@ export class GlyphAtlas {
     this.cellStepLogical = cellStepLogical;
 
     this.rows = INITIAL_ROWS;
-    this.glowEnabled = true;
     this.capacity = ATLAS_COLS * INITIAL_ROWS;
     this.nextSlot = 0;
     this.slotLookup.fill(-1);
@@ -304,6 +398,7 @@ export class GlyphAtlas {
     const actx = this.actx;
     const hex = PALETTE_COLORS[this.colorKeys[rIdx]];
 
+    const renderChar = this.resolveStyledChar(char);
     actx.save();
     actx.beginPath();
     actx.rect(col * step, row * step, step, step);
@@ -311,11 +406,29 @@ export class GlyphAtlas {
     actx.fillStyle = hex;
     actx.shadowBlur = isGlowing ? 5.5 : 0;
     actx.shadowColor = isGlowing ? hex : 'transparent';
-    actx.fillText(char, (col + 0.5) * step, (row + 0.5) * step);
+    actx.fillText(renderChar, (col + 0.5) * step, (row + 0.5) * step);
     actx.restore();
 
     this.slotLookup[key] = slot;
     return slot;
+  }
+
+  resolveStyledChar(char) {
+    return mapGlyphForStyle(char, this.glyphStyle);
+  }
+
+  getGlyphStyle() {
+    return this.glyphStyle;
+  }
+
+  setGlyphStyle(style) {
+    const next = GLYPH_STYLES.includes(style) ? style : 'classic';
+    if (next === this.glyphStyle) return false;
+    this.glyphStyle = next;
+    if (this.canvas) {
+      this.buildAtlas();
+    }
+    return true;
   }
 
   setGlowEnabled(enabled) {

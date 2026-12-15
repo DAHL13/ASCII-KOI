@@ -4,13 +4,31 @@ export function createZenController(options) {
   let enabled = false;
   let toastTimer = null;
   let zenPeekTimer = null;
+  const defaultToastNodes = zenToast ? Array.from(zenToast.childNodes).map((n) => n.cloneNode(true)) : [];
+
+  function restoreDefaultToast() {
+    if (!zenToast) return;
+    zenToast.replaceChildren(...defaultToastNodes.map((n) => n.cloneNode(true)));
+  }
 
   function showZenToast() {
+    restoreDefaultToast();
     zenToast.classList.add('is-visible');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       zenToast.classList.remove('is-visible');
     }, 2600);
+  }
+
+  function showToastMessage(message, durationMs = 2400) {
+    if (!zenToast) return;
+    zenToast.textContent = message;
+    zenToast.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      zenToast.classList.remove('is-visible');
+      restoreDefaultToast();
+    }, durationMs);
   }
 
   function apply(nextEnabled, notify = false) {
@@ -37,7 +55,7 @@ export function createZenController(options) {
 
   function handlePointerMove(e) {
     if (!enabled) return;
-    const nearTopRight = e.clientX > window.innerWidth - 220 && e.clientY < 110;
+    const nearTopRight = e.clientX > window.innerWidth - 360 && e.clientY < 110;
     if (nearTopRight) {
       document.body.classList.add('zen-ui-peek');
       clearTimeout(zenPeekTimer);
@@ -50,6 +68,7 @@ export function createZenController(options) {
   return {
     apply,
     isEnabled: () => enabled,
+    showToastMessage,
     handlePointerMove,
     destroy() {
       clearTimeout(toastTimer);

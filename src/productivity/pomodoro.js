@@ -68,6 +68,33 @@ export class PomodoroController {
         completeKey: 'pomoStatusCompleteWave'
       };
     }
+    if (this.biome === 'bamboo') {
+      return {
+        icon: '🎋',
+        testTitleKey: 'pomoTestBambooTitle',
+        testAriaKey: 'pomoTestBambooAria',
+        previewKey: 'pomoStatusBamboo',
+        completeKey: 'pomoStatusCompleteBamboo'
+      };
+    }
+    if (this.biome === 'galaxy') {
+      return {
+        icon: '🌌',
+        testTitleKey: 'pomoTestGalaxyTitle',
+        testAriaKey: 'pomoTestGalaxyAria',
+        previewKey: 'pomoStatusGalaxy',
+        completeKey: 'pomoStatusCompleteGalaxy'
+      };
+    }
+    if (this.biome === 'matrix') {
+      return {
+        icon: '⚡',
+        testTitleKey: 'pomoTestMatrixTitle',
+        testAriaKey: 'pomoTestMatrixAria',
+        previewKey: 'pomoStatusMatrix',
+        completeKey: 'pomoStatusCompleteMatrix'
+      };
+    }
     return {
       icon: '🌸',
       testTitleKey: 'pomoTestTitle',

@@ -17,6 +17,7 @@ export function createSettingsModalController(options) {
     clockFormatButtons,
     showFocusCheckbox,
     ecoModeButtons,
+    glyphStyleButtons = [],
     bangListEl,
     bangFormEl,
     bangPrefixInput,
@@ -96,6 +97,11 @@ export function createSettingsModalController(options) {
     }
     ecoModeButtons.forEach((btn) => {
       const active = btn.dataset.ecoMode === prefs.ecoMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    glyphStyleButtons.forEach((btn) => {
+      const active = btn.dataset.glyphStyle === (prefs.glyphStyle || 'classic');
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -192,6 +198,16 @@ export function createSettingsModalController(options) {
       const mode = btn.dataset.ecoMode;
       if (['auto', 'on', 'off'].includes(mode)) {
         onPrefsPatch({ ecoMode: mode });
+        syncFromPrefs();
+      }
+    });
+  });
+
+  glyphStyleButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const style = btn.dataset.glyphStyle;
+      if (['classic', 'blocks', 'minimal'].includes(style)) {
+        onPrefsPatch({ glyphStyle: style });
         syncFromPrefs();
       }
     });

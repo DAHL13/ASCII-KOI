@@ -734,6 +734,7 @@ export class AuroraLayer {
 
   ensureTerrainCache(atlas, ecoActive) {
     const dpr = atlas.dpr || 1;
+    const style = atlas.glyphStyle || 'classic';
     const w = this.width;
     const h = this.height;
     if (
@@ -741,7 +742,8 @@ export class AuroraLayer {
       this._terrainW === w &&
       this._terrainH === h &&
       this._terrainDpr === dpr &&
-      this._terrainEco === ecoActive
+      this._terrainEco === ecoActive &&
+      this._terrainGlyphStyle === style
     ) {
       return this._terrainCanvas;
     }
@@ -894,6 +896,7 @@ export class AuroraLayer {
     this._terrainH = h;
     this._terrainDpr = dpr;
     this._terrainEco = ecoActive;
+    this._terrainGlyphStyle = style;
     return cache;
   }
 

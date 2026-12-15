@@ -233,10 +233,12 @@ export class LilyPadLayer {
   }
 
   ensureCache(lily, atlas, theme, solarPhase, flowerGlow) {
+    const style = atlas.glyphStyle || 'classic';
     if (
       lily._cacheCanvas &&
       lily._cachePhase === solarPhase &&
-      lily._cacheDpr === atlas.dpr
+      lily._cacheDpr === atlas.dpr &&
+      lily._cacheGlyphStyle === style
     ) {
       return lily._cacheCanvas;
     }
@@ -319,6 +321,7 @@ export class LilyPadLayer {
     lily._cacheCanvas = cache;
     lily._cachePhase = solarPhase;
     lily._cacheDpr = atlas.dpr;
+    lily._cacheGlyphStyle = style;
     lily._cacheLogicalSize = logicalSize;
     return cache;
   }
