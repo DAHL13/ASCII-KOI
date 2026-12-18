@@ -17,6 +17,8 @@ export class OceanLayer {
     this.jellyfishEnabled = Boolean(options.jellyfishEnabled);
 
     this.bubbleEmitAccum = 0;
+    this._hasActivePlankton = false;
+    this._hasActiveBubbles = false;
     this.currentParticles = [];
     this.sunRays = [];
     this.kelpStalks = [];
@@ -163,6 +165,7 @@ export class OceanLayer {
     slot.life = randRange(0.65, 1.35);
     slot.char = PLANKTON_CHARS[Math.floor(Math.random() * PLANKTON_CHARS.length)];
     slot.colorKey = Math.random() > 0.35 ? 'planktonCyan' : 'planktonBlue';
+    this._hasActivePlankton = true;
   }
 
   spawnBubble(x, y, surfaceY) {
@@ -179,6 +182,7 @@ export class OceanLayer {
     slot.wobblePhase = randRange(0, Math.PI * 2);
     slot.wobbleFreq = randRange(2.2, 4.2);
     slot.char = BUBBLE_CHARS[Math.floor(Math.random() * BUBBLE_CHARS.length)];
+    this._hasActiveBubbles = true;
   }
 
   update(dt, time, obstacleRect, onBubblePop) {
@@ -205,7 +209,8 @@ export class OceanLayer {
       for (let i = 0; i < this.jellyfish.length; i++) {
         const j = this.jellyfish[i];
         j.pulsePhase += j.pulseSpeed * dt;
-        const thrust = Math.pow(Math.max(0, Math.sin(j.pulsePhase)), 2);
+        const sPulse = Math.max(0, Math.sin(j.pulsePhase));
+        const thrust = sPulse * sPulse;
         const targetSpd = 6 + thrust * 24;
         j.heading += Math.sin(time * 0.4 + i * 2.1) * 0.22 * dt;
 
@@ -248,53 +253,69 @@ export class OceanLayer {
       }
     }
 
-    const planktonDamp = dampFactor(0.94, dt);
-    const plankton = this.planktonPool.items;
-    for (let i = 0; i < PLANKTON_POOL_SIZE; i++) {
-      const pl = plankton[i];
-      if (!pl.active) continue;
-      pl.age += dt;
-      if (pl.age >= pl.life) {
-        pl.active = false;
-        continue;
+    if (this._hasActivePlankton) {
+      let anyPlankton = false;
+      const planktonDamp = dampFactor(0.94, dt);
+      const plankton = this.planktonPool.items;
+      for (let i = 0; i < PLANKTON_POOL_SIZE; i++) {
+        const pl = plankton[i];
+        if (!pl.active) continue;
+        pl.age += dt;
+        if (pl.age >= pl.life) {
+          pl.active = false;
+          continue;
+        }
+        anyPlankton = true;
+        this.getFlowAt(pl.x, pl.y, time, this._flowVec);
+        pl.x += (pl.vx + this._flowVec.vx * 0.45) * dt;
+        pl.y += (pl.vy + this._flowVec.vy * 0.45) * dt;
+        pl.vx *= planktonDamp;
+        pl.vy *= planktonDamp;
       }
-      this.getFlowAt(pl.x, pl.y, time, this._flowVec);
-      pl.x += (pl.vx + this._flowVec.vx * 0.45) * dt;
-      pl.y += (pl.vy + this._flowVec.vy * 0.45) * dt;
-      pl.vx *= planktonDamp;
-      pl.vy *= planktonDamp;
+      this._hasActivePlankton = anyPlankton;
     }
 
-    const bubbles = this.bubblePool.items;
-    for (let i = 0; i < BUBBLE_POOL_SIZE; i++) {
-      const b = bubbles[i];
-      if (!b.active) continue;
-      b.age += dt;
-      this.getFlowAt(b.x, b.y, time, this._flowVec);
-      b.x += (Math.sin(b.age * b.wobbleFreq + b.wobblePhase) * 14 + this._flowVec.vx * 0.35) * dt;
-      b.y += b.vy * dt;
-      if (b.y <= b.surfaceY || b.y < 14) {
-        b.active = false;
-        if (b.x > 10 && b.x < this.width - 10 && onBubblePop) {
-          onBubblePop(b.x, b.y);
+    if (this._hasActiveBubbles) {
+      let anyBubbles = false;
+      const bubbles = this.bubblePool.items;
+      for (let i = 0; i < BUBBLE_POOL_SIZE; i++) {
+        const b = bubbles[i];
+        if (!b.active) continue;
+        b.age += dt;
+        this.getFlowAt(b.x, b.y, time, this._flowVec);
+        b.x += (Math.sin(b.age * b.wobbleFreq + b.wobblePhase) * 14 + this._flowVec.vx * 0.35) * dt;
+        b.y += b.vy * dt;
+        if (b.y <= b.surfaceY || b.y < 14) {
+          b.active = false;
+          if (b.x > 10 && b.x < this.width - 10 && onBubblePop) {
+            onBubblePop(b.x, b.y);
+          }
+        } else {
+          anyBubbles = true;
         }
       }
+      this._hasActiveBubbles = anyBubbles;
     }
   }
 
-  renderSubaqueous(ctx, atlas, time, solarPhase) {
+  renderSubaqueous(ctx, atlas, time, solarPhase, ecoActive = false) {
     if (this.currentsEnabled) {
-      for (let i = 0; i < this.currentParticles.length; i++) {
+      const cStep = ecoActive ? 2 : 1;
+      let lastAlpha = -1;
+      for (let i = 0; i < this.currentParticles.length; i += cStep) {
         const cp = this.currentParticles[i];
         const alpha = 0.09 + 0.08 * Math.sin(time * 1.4 + cp.phase);
         if (alpha <= 0.02) continue;
         const gx = (Math.floor(cp.x / CELL_W) + 0.5) * CELL_W;
         const gy = (Math.floor(cp.y / CELL_H) + 0.5) * CELL_H;
-        ctx.globalAlpha = alpha;
+        if (Math.abs(alpha - lastAlpha) > 0.025) {
+          ctx.globalAlpha = alpha;
+          lastAlpha = alpha;
+        }
         atlas.drawGlyph(ctx, cp.char, cp.deep ? 'currentDeep' : 'currentTeal', false, gx, gy);
       }
 
-      if (solarPhase === 'day' || solarPhase === 'sunset') {
+      if (!ecoActive && (solarPhase === 'day' || solarPhase === 'sunset')) {
         const rayKey = solarPhase === 'day' ? 'waterCyan' : 'waterAmber';
         for (let i = 0; i < this.sunRays.length; i++) {
           const sr = this.sunRays[i];
@@ -308,8 +329,9 @@ export class OceanLayer {
     }
 
     if (this.kelpEnabled) {
+      const kStep = ecoActive ? 2 : 1;
       ctx.globalAlpha = solarPhase === 'night' ? 0.55 : 0.72;
-      for (let i = 0; i < this.kelpStalks.length; i++) {
+      for (let i = 0; i < this.kelpStalks.length; i += kStep) {
         const st = this.kelpStalks[i];
         for (let k = 0; k < st.segments; k++) {
           const ratio = k / st.segments;
@@ -325,12 +347,12 @@ export class OceanLayer {
 
     if (this.jellyfishEnabled) {
       for (let i = 0; i < this.jellyfish.length; i++) {
-        this.renderSingleJellyfish(ctx, atlas, this.jellyfish[i]);
+        this.renderSingleJellyfish(ctx, atlas, this.jellyfish[i], ecoActive);
       }
     }
   }
 
-  renderSingleJellyfish(ctx, atlas, j) {
+  renderSingleJellyfish(ctx, atlas, j, ecoActive = false) {
     const cos = Math.cos(j.heading);
     const sin = Math.sin(j.heading);
     const rx = -sin;
@@ -338,17 +360,18 @@ export class OceanLayer {
     const contract = Math.sin(j.pulsePhase);
     const bellW = (17 - contract * 4.5) * j.scale;
     const baseAlpha = 0.52 + 0.16 * (1 - contract * 0.5);
+    const allowGlow = !ecoActive;
 
     ctx.globalAlpha = baseAlpha;
-    atlas.drawGlyph(ctx, '@', 'jellyBell', true, j.x + cos * 6 * j.scale, j.y + sin * 6 * j.scale, 1.05);
-    atlas.drawGlyph(ctx, '#', 'jellyBell', true, j.x, j.y);
-    atlas.drawGlyph(ctx, '(', 'jellyRim', true, j.x - rx * bellW * 0.55, j.y - ry * bellW * 0.55);
-    atlas.drawGlyph(ctx, ')', 'jellyRim', true, j.x + rx * bellW * 0.55, j.y + ry * bellW * 0.55);
+    atlas.drawGlyph(ctx, '@', 'jellyBell', allowGlow, j.x + cos * 6 * j.scale, j.y + sin * 6 * j.scale, 1.05);
+    atlas.drawGlyph(ctx, '#', 'jellyBell', allowGlow, j.x, j.y);
+    atlas.drawGlyph(ctx, '(', 'jellyRim', allowGlow, j.x - rx * bellW * 0.55, j.y - ry * bellW * 0.55);
+    atlas.drawGlyph(ctx, ')', 'jellyRim', allowGlow, j.x + rx * bellW * 0.55, j.y + ry * bellW * 0.55);
     atlas.drawGlyph(
       ctx,
       '*',
       'jellyRim',
-      true,
+      allowGlow,
       j.x - rx * bellW * 0.28 + cos * 4 * j.scale,
       j.y - ry * bellW * 0.28 + sin * 4 * j.scale
     );
@@ -356,44 +379,62 @@ export class OceanLayer {
       ctx,
       '*',
       'jellyRim',
-      true,
+      allowGlow,
       j.x + rx * bellW * 0.28 + cos * 4 * j.scale,
       j.y + ry * bellW * 0.28 + sin * 4 * j.scale
     );
 
-    for (let tIdx = 0; tIdx < 4; tIdx++) {
-      const latOffset = (tIdx - 1.5) * bellW * 0.34;
-      for (let seg = 1; seg <= 4; seg++) {
-        const distBack = seg * 10.5 * j.scale;
-        const wave = Math.sin(j.pulsePhase - seg * 0.72 + tIdx * 0.9) * (3 + seg * 1.4);
-        const tx = j.x - cos * distBack + rx * (latOffset + wave);
-        const ty = j.y - sin * distBack + ry * (latOffset + wave);
-        ctx.globalAlpha = baseAlpha * (1 - seg * 0.17);
-        const ch = seg === 4 ? '·' : seg % 2 === 1 ? '~' : ':';
-        atlas.drawGlyph(ctx, ch, 'jellyTentacle', seg <= 2, tx, ty, 0.92);
+    // Swap seg outer / tIdx inner: 4 globalAlpha writes instead of 16 per jellyfish
+    for (let seg = 1; seg <= 4; seg++) {
+      ctx.globalAlpha = baseAlpha * (1 - seg * 0.17);
+      const distBack = seg * 10.5 * j.scale;
+      const bx = j.x - cos * distBack;
+      const by = j.y - sin * distBack;
+      const ch = seg === 4 ? '·' : (seg & 1) === 1 ? '~' : ':';
+      const glow = allowGlow && seg <= 2;
+      const waveAmp = 3 + seg * 1.4;
+      const phaseBase = j.pulsePhase - seg * 0.72;
+      for (let tIdx = 0; tIdx < 4; tIdx++) {
+        const latOffset = (tIdx - 1.5) * bellW * 0.34;
+        const wave = Math.sin(phaseBase + tIdx * 0.9) * waveAmp;
+        const off = latOffset + wave;
+        atlas.drawGlyph(ctx, ch, 'jellyTentacle', glow, bx + rx * off, by + ry * off, 0.92);
       }
     }
   }
 
-  renderSurface(ctx, atlas) {
-    const plankton = this.planktonPool.items;
-    for (let i = 0; i < PLANKTON_POOL_SIZE; i++) {
-      const pl = plankton[i];
-      if (!pl.active) continue;
-      const lifeT = pl.age / pl.life;
-      const alpha = (1 - lifeT) * (0.65 + 0.35 * Math.sin(pl.age * 14));
-      if (alpha <= 0.03) continue;
-      ctx.globalAlpha = alpha;
-      atlas.drawGlyph(ctx, pl.char, pl.colorKey, true, pl.x, pl.y, 0.9 + (1 - lifeT) * 0.2);
+  renderSurface(ctx, atlas, ecoActive = false) {
+    if (this._hasActivePlankton) {
+      const plankton = this.planktonPool.items;
+      const step = ecoActive ? 2 : 1;
+      let lastAlpha = -1;
+      for (let i = 0; i < PLANKTON_POOL_SIZE; i += step) {
+        const pl = plankton[i];
+        if (!pl.active) continue;
+        const lifeT = pl.age / pl.life;
+        const alpha = (1 - lifeT) * (0.65 + 0.35 * Math.sin(pl.age * 14));
+        if (alpha <= 0.03) continue;
+        if (Math.abs(alpha - lastAlpha) > 0.04) {
+          ctx.globalAlpha = alpha;
+          lastAlpha = alpha;
+        }
+        atlas.drawGlyph(ctx, pl.char, pl.colorKey, !ecoActive, pl.x, pl.y, 0.9 + (1 - lifeT) * 0.2);
+      }
     }
 
-    const bubbles = this.bubblePool.items;
-    for (let i = 0; i < BUBBLE_POOL_SIZE; i++) {
-      const b = bubbles[i];
-      if (!b.active) continue;
-      const fade = Math.min(1, b.age * 3);
-      ctx.globalAlpha = 0.55 * fade;
-      atlas.drawGlyph(ctx, b.char, 'bubblePearl', false, b.x, b.y, 0.85);
+    if (this._hasActiveBubbles) {
+      const bubbles = this.bubblePool.items;
+      let lastAlpha = -1;
+      for (let i = 0; i < BUBBLE_POOL_SIZE; i++) {
+        const b = bubbles[i];
+        if (!b.active) continue;
+        const a = 0.55 * Math.min(1, b.age * 3);
+        if (Math.abs(a - lastAlpha) > 0.04) {
+          ctx.globalAlpha = a;
+          lastAlpha = a;
+        }
+        atlas.drawGlyph(ctx, b.char, 'bubblePearl', false, b.x, b.y, 0.85);
+      }
     }
   }
 }

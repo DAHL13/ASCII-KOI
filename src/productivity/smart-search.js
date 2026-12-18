@@ -17,6 +17,22 @@ const SOURCE_BADGE_KEYS = {
   topSite: 'siteSourceTop'
 };
 
+function supportsNativeFavicon() {
+  if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent || '')) {
+    return false;
+  }
+  if (typeof chrome.runtime.getManifest === 'function') {
+    const manifest = chrome.runtime.getManifest();
+    if (manifest && Array.isArray(manifest.permissions) && !manifest.permissions.includes('favicon')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function openUrlInNewTab(url) {
   const safeUrl = sanitizeHttpUrl(url);
   if (!safeUrl) return false;
@@ -177,10 +193,7 @@ export class SmartSearchController {
       iconBox.appendChild(fallback);
     };
 
-    const hasNativeFavicon =
-      typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getURL === 'function';
-
-    if (hasNativeFavicon) {
+    if (supportsNativeFavicon()) {
       const img = document.createElement('img');
       img.className = 'site-suggest-favicon';
       img.alt = '';
@@ -201,6 +214,7 @@ export class SmartSearchController {
   }
 
   renderBangSuggestions() {
+    const frag = document.createDocumentFragment();
     this.matchingBangs.forEach((bang, idx) => {
       const li = document.createElement('li');
       li.id = `bang-opt-${idx}`;
@@ -220,11 +234,13 @@ export class SmartSearchController {
         e.preventDefault();
         this.applySuggestion(bang);
       });
-      this.suggestionsEl.appendChild(li);
+      frag.appendChild(li);
     });
+    this.suggestionsEl.appendChild(frag);
   }
 
   renderSiteSuggestions() {
+    const frag = document.createDocumentFragment();
     this.matchingSites.forEach((site, idx) => {
       const li = document.createElement('li');
       li.id = `site-opt-${idx}`;
@@ -287,14 +303,15 @@ export class SmartSearchController {
         this.navigateToSite(site);
       });
 
-      this.suggestionsEl.appendChild(li);
+      frag.appendChild(li);
     });
 
     const hintRow = document.createElement('li');
     hintRow.role = 'presentation';
     hintRow.className = 'site-suggest-hint-row';
     hintRow.textContent = t('siteSuggestHint');
-    this.suggestionsEl.appendChild(hintRow);
+    frag.appendChild(hintRow);
+    this.suggestionsEl.appendChild(frag);
   }
 
   renderSuggestions() {
@@ -326,15 +343,18 @@ export class SmartSearchController {
   updateSelectionState() {
     if (!this.suggestionsEl) return;
     const optionEls = this.suggestionsEl.querySelectorAll('[role="option"]');
-    optionEls.forEach((el, idx) => {
+    let selectedEl = null;
+    for (let idx = 0; idx < optionEls.length; idx++) {
+      const el = optionEls[idx];
       const selected = idx === this.selectedIdx;
       el.classList.toggle('is-selected', selected);
       el.setAttribute('aria-selected', String(selected));
-      if (selected && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ block: 'nearest' });
-      }
-    });
+      if (selected) selectedEl = el;
+    }
     this.syncActiveDescendant();
+    if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
+      selectedEl.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   closeSuggestions() {

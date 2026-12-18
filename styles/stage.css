@@ -237,9 +237,15 @@ body.zen-mode .hero-card {
   letter-spacing: -0.12px;
   cursor: pointer;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transform: translateY(-6px);
-  transition: opacity 0.3s ease, transform 0.3s ease, color 0.2s ease, border-color 0.2s ease;
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease,
+    visibility 0s linear 0.3s,
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 html[data-zen="true"] .zen-exit-btn,
@@ -247,8 +253,15 @@ body.zen-mode .zen-exit-btn,
 html[data-zen="true"] .zen-wallpaper-btn,
 body.zen-mode .zen-wallpaper-btn {
   opacity: 0.72;
+  visibility: visible;
   pointer-events: auto;
   transform: translateY(0);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease,
+    visibility 0s linear 0s,
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 html[data-zen="true"].zen-ui-peek .zen-exit-btn,
@@ -285,13 +298,16 @@ body.zen-mode .zen-wallpaper-btn:focus-visible {
   font-size: 12px;
   letter-spacing: -0.12px;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.35s ease, transform 0.35s ease;
+  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0s linear 0.35s;
 }
 
 .zen-toast.is-visible {
   opacity: 1;
+  visibility: visible;
   transform: translate(-50%, 0);
+  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0s linear 0s;
 }
 
 .zen-toast kbd {

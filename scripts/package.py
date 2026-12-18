@@ -33,11 +33,15 @@ FORBIDDEN_PREFIXES = (
     'tests/',
     'scripts/',
     'dist/',
+    'portfolio-assets/',
     '.git',
     '.github/',
     'AUDITORIA.md',
     'README.md',
 )
+
+IGNORED_FILENAMES = {'.DS_Store', 'Thumbs.db', 'desktop.ini'}
+IGNORED_SUFFIXES = ('.pyc', '.pyo', '.tmp', '.bak')
 
 
 def parse_i18n_keys(i18n_src: str, lang: str) -> set[str]:
@@ -137,9 +141,14 @@ def collect_extension_files() -> list[tuple[Path, str]]:
         if not dir_path.is_dir():
             raise FileNotFoundError(f'Missing required directory: {dir_name}')
         for item in sorted(dir_path.rglob('*')):
-            if item.is_file():
-                arcname = item.relative_to(ROOT).as_posix()
-                files.append((item, arcname))
+            if not item.is_file():
+                continue
+            if item.name in IGNORED_FILENAMES or item.suffix.lower() in IGNORED_SUFFIXES:
+                continue
+            if '__pycache__' in item.parts:
+                continue
+            arcname = item.relative_to(ROOT).as_posix()
+            files.append((item, arcname))
 
     return files
 

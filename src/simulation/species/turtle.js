@@ -24,9 +24,17 @@ export class SeaTurtle extends AquaticCreature {
       boundingRadius: totalLength * 0.72,
       bboxPad: maxRadius * 2.1
     });
+    this._frameFlap = 0;
+    this._frameFlapRear = 1;
+    this.buildBodyRadiusLut((t) => this._evalBodyRadiusRaw(t), 0.96, 128);
   }
 
-  bodyRadiusAt(t) {
+  onBeforeRender() {
+    this._frameFlap = Math.sin(this.swimPhase);
+    this._frameFlapRear = Math.cos(this.swimPhase);
+  }
+
+  _evalBodyRadiusRaw(t) {
     if (t < 0 || t > 0.96) return 0;
     if (t < 0.14) {
       const s = t / 0.14;
@@ -41,6 +49,10 @@ export class SeaTurtle extends AquaticCreature {
     }
     const s = (t - 0.78) / 0.18;
     return this.maxRadius * 0.18 * Math.max(0, 1 - s);
+  }
+
+  bodyRadiusAt(t) {
+    return this.sampleBodyRadiusLut(t);
   }
 
   evaluateCell(bestT, bestSignedDist, px, py, time, out) {
@@ -67,7 +79,7 @@ export class SeaTurtle extends AquaticCreature {
     }
 
     if (density < 0.2 && bestT > 0.20 && bestT < 0.64) {
-      const flap = Math.sin(this.swimPhase);
+      const flap = this._frameFlap;
       const reach = this.maxRadius * (1.76 + flap * 0.18);
       const startR = bodyR * 0.76;
       if (absDist > startR && absDist < reach) {
@@ -88,7 +100,7 @@ export class SeaTurtle extends AquaticCreature {
     }
 
     if (density < 0.2 && bestT > 0.68 && bestT < 0.94) {
-      const flapRear = Math.cos(this.swimPhase);
+      const flapRear = this._frameFlapRear;
       const startR = bodyR * 0.72;
       const reach = this.maxRadius * 0.95;
       if (absDist > startR && absDist < reach) {

@@ -12,6 +12,7 @@ export function createTopBarAutoDimController(options) {
   let isHovering = false;
   let isFocused = false;
   let destroyed = false;
+  let lastMoveWakeTs = 0;
 
   function clearTimer() {
     if (timerId !== null) {
@@ -68,6 +69,11 @@ export function createTopBarAutoDimController(options) {
   function handlePointerMove(e) {
     if (destroyed || isZenMode()) return;
     if (e.clientY <= 68) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (!topBar.classList.contains('is-dimmed') && timerId !== null && now - lastMoveWakeTs < 250) {
+        return;
+      }
+      lastMoveWakeTs = now;
       wake(!isHovering);
     }
   }

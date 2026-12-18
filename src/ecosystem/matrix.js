@@ -23,9 +23,53 @@ const SIGN_WORDS = [
 ];
 
 const WATER_CHARS = ['≈', '~', '=', '-', ':', '·'];
+const SPARK_COLORS = ['matrixHead', 'matrixBright', 'neonCyan', 'neonMagenta', 'neonAmber'];
+const MATRIX_COLOR_KEYS = [
+  'matrixHead',
+  'matrixBright',
+  'matrixMid',
+  'matrixDark',
+  'matrixFade',
+  'neonCyan',
+  'neonMagenta',
+  'neonPink',
+  'tokyoWindow',
+  'tokyoTower'
+];
+const CK_HEAD = 0;
+const CK_BRIGHT = 1;
+const CK_MID = 2;
+const CK_DARK = 3;
+const CK_FADE = 4;
+const CK_CYAN = 5;
+const CK_MAGENTA = 6;
+const CK_PINK = 7;
+const CK_WINDOW = 8;
+const CK_TOWER = 9;
+
+const TRAIL_ALPHA_LUT = new Array(33);
+for (let len = 1; len <= 32; len++) {
+  const arr = new Float32Array(len);
+  const denom = Math.max(1, len - 1);
+  for (let k = 0; k < len; k++) {
+    arr[k] = Math.pow(1 - k / denom, 1.32);
+  }
+  TRAIL_ALPHA_LUT[len] = arr;
+}
+
 const SPARK_POOL_SIZE = 96;
 const PUDDLE_POOL_SIZE = 28;
 const DRONE_COUNT = 12;
+
+function createOffscreen(w, h) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(w, h);
+  }
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
 
 function hash01(seed) {
   const s = Math.sin(seed * 78.233 + 45.164) * 43758.5453;
@@ -72,6 +116,27 @@ export class MatrixLayer {
     this._skylineDpr = 0;
     this._skylineEco = null;
     this._skylineGlyphStyle = '';
+    this._skylineTopY = 0;
+    this._skylineCropY = 0;
+    this._skylineCropH = 0;
+    this._beamLen = 0;
+    this._reflLutNormal = null;
+    this._reflLutEco = null;
+    this._neonHaloSprites = null;
+    this._headlightSprites = null;
+    this._scanSprite = null;
+    this._gradCtx = null;
+    this._gradW = 0;
+    this._gradH = 0;
+    this._hazeGradNormal = null;
+    this._hazeGradOverdrive = null;
+    this._searchGradsNormal = null;
+    this._searchGradsOverdrive = null;
+    this._atlasRef = null;
+    this._atlasGlyphStyle = '';
+    this._matrixCharAtlasIdx = new Int16Array(MATRIX_GLYPHS.length);
+    this._waterCharAtlasIdx = new Int16Array(WATER_CHARS.length);
+    this._colorRowIdx = new Int16Array(MATRIX_COLOR_KEYS.length);
 
     this.sparkPool = new ObjectPool(SPARK_POOL_SIZE, () => ({
       active: false,
@@ -122,10 +187,175 @@ export class MatrixLayer {
     }
   }
 
+  disposeCaches() {
+    this._skylineCanvas = null;
+    this._skylineW = 0;
+    this._skylineH = 0;
+    this._skylineDpr = 0;
+    this._skylineEco = null;
+    this._neonHaloSprites = null;
+    this._headlightSprites = null;
+    this._scanSprite = null;
+    this._gradCtx = null;
+    this._hazeGradNormal = null;
+    this._hazeGradOverdrive = null;
+    this._searchGradsNormal = null;
+    this._searchGradsOverdrive = null;
+  }
+
+  ensureAtlasMaps(atlas) {
+    const style = atlas.glyphStyle || 'classic';
+    if (this._atlasRef === atlas && this._atlasGlyphStyle === style) return;
+    this._atlasRef = atlas;
+    this._atlasGlyphStyle = style;
+    for (let i = 0; i < MATRIX_GLYPHS.length; i++) {
+      const idx = atlas.charIndex[MATRIX_GLYPHS[i]];
+      this._matrixCharAtlasIdx[i] = idx !== undefined ? idx : -1;
+    }
+    for (let i = 0; i < WATER_CHARS.length; i++) {
+      const idx = atlas.charIndex[WATER_CHARS[i]];
+      this._waterCharAtlasIdx[i] = idx !== undefined ? idx : -1;
+    }
+    for (let i = 0; i < MATRIX_COLOR_KEYS.length; i++) {
+      const idx = atlas.colorIndex[MATRIX_COLOR_KEYS[i]];
+      this._colorRowIdx[i] = idx !== undefined ? idx : -1;
+    }
+  }
+
+  ensureSprites() {
+    if (this._neonHaloSprites) return;
+    const specs = [
+      ['neonMagenta', 'rgba(244, 114, 182, 0.16)'],
+      ['neonCyan', 'rgba(34, 211, 238, 0.16)'],
+      ['matrixBright', 'rgba(74, 222, 128, 0.15)']
+    ];
+    this._neonHaloSprites = {};
+    for (let i = 0; i < specs.length; i++) {
+      const [key, rgba] = specs[i];
+      const c = createOffscreen(68, 68);
+      const gctx = c.getContext('2d');
+      const g = gctx.createRadialGradient(34, 34, 2, 34, 34, 34);
+      g.addColorStop(0, rgba);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      gctx.fillStyle = g;
+      gctx.fillRect(0, 0, 68, 68);
+      this._neonHaloSprites[key] = c;
+    }
+
+    const mkHeadlight = (dir, rgba) => {
+      const c = createOffscreen(84, 32);
+      const gctx = c.getContext('2d');
+      const g = gctx.createRadialGradient(42 + dir * 4, 16, 2, 42 + dir * 26, 16, 38);
+      g.addColorStop(0, rgba);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      gctx.fillStyle = g;
+      gctx.fillRect(0, 0, 84, 32);
+      return c;
+    };
+    this._headlightSprites = [
+      mkHeadlight(-1, 'rgba(251, 191, 36, 0.30)'),
+      mkHeadlight(1, 'rgba(34, 211, 238, 0.34)')
+    ];
+
+    const sc = createOffscreen(1, 52);
+    const sctx = sc.getContext('2d');
+    const sg = sctx.createLinearGradient(0, 0, 0, 52);
+    sg.addColorStop(0, 'rgba(34, 211, 238, 0)');
+    sg.addColorStop(0.45, 'rgba(74, 222, 128, 0.24)');
+    sg.addColorStop(0.55, 'rgba(34, 211, 238, 0.24)');
+    sg.addColorStop(1, 'rgba(244, 114, 182, 0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 1, 52);
+    this._scanSprite = sc;
+  }
+
+  ensureRenderGradients(ctx) {
+    const w = this.width;
+    const h = this.height;
+    if (this._gradCtx === ctx && this._gradW === w && this._gradH === h && this._hazeGradNormal) {
+      return;
+    }
+    const mkHaze = (od) => {
+      const g = ctx.createLinearGradient(0, h * 0.36, 0, h);
+      g.addColorStop(0, 'rgba(2, 10, 8, 0)');
+      g.addColorStop(0.55, od ? 'rgba(34, 211, 238, 0.14)' : 'rgba(16, 185, 129, 0.08)');
+      g.addColorStop(0.82, od ? 'rgba(244, 114, 182, 0.18)' : 'rgba(244, 114, 182, 0.10)');
+      g.addColorStop(1, 'rgba(4, 8, 18, 0.42)');
+      return g;
+    };
+    this._hazeGradNormal = mkHaze(false);
+    this._hazeGradOverdrive = mkHaze(true);
+
+    const beamLen = this._beamLen;
+    this._searchGradsNormal = new Array(this.searchlights.length);
+    this._searchGradsOverdrive = new Array(this.searchlights.length);
+    for (let i = 0; i < this.searchlights.length; i++) {
+      const sl = this.searchlights[i];
+      const gN = ctx.createLinearGradient(0, 0, beamLen, 0);
+      gN.addColorStop(0, sl.rgba);
+      gN.addColorStop(0.55, 'rgba(16, 185, 129, 0.02)');
+      gN.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      this._searchGradsNormal[i] = gN;
+
+      const gO = ctx.createLinearGradient(0, 0, beamLen, 0);
+      gO.addColorStop(0, sl.rgba);
+      gO.addColorStop(0.55, 'rgba(34, 211, 238, 0.035)');
+      gO.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      this._searchGradsOverdrive[i] = gO;
+    }
+    this._gradCtx = ctx;
+    this._gradW = w;
+    this._gradH = h;
+  }
+
+  buildReflectionLut(stepX) {
+    const w = this.width;
+    const pillars = this.reflectionPillars;
+    const count = Math.max(0, Math.ceil((w - 20) / stepX));
+    const xs = new Float32Array(count);
+    const boosts = new Float32Array(count);
+    const colIds = new Uint8Array(count);
+    const colKeys = new Array(count);
+    let idx = 0;
+    for (let x = 10; x < w - 10; x += stepX) {
+      let bestCol = 'matrixMid';
+      let bestId = CK_MID;
+      let boost = 0.14;
+      for (let p = 0; p < pillars.length; p++) {
+        const pl = pillars[p];
+        const dist = Math.abs(x - pl.x);
+        if (dist < pl.halfW) {
+          const weight = (1 - dist / pl.halfW) * pl.intensity;
+          if (weight > boost) {
+            boost = weight;
+            bestCol = pl.colorKey;
+            bestId =
+              bestCol === 'tokyoTower'
+                ? CK_TOWER
+                : bestCol === 'neonMagenta'
+                  ? CK_MAGENTA
+                  : bestCol === 'neonCyan'
+                    ? CK_CYAN
+                    : bestCol === 'matrixBright'
+                      ? CK_BRIGHT
+                      : CK_MID;
+          }
+        }
+      }
+      xs[idx] = x;
+      boosts[idx] = boost;
+      colIds[idx] = bestId;
+      colKeys[idx] = bestCol;
+      idx++;
+    }
+    return { count: idx, xs, boosts, colIds, colKeys };
+  }
+
   resize(width, height) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this._skylineW = 0;
+    this._gradW = 0;
     this.buildScene();
   }
 
@@ -159,13 +389,21 @@ export class MatrixLayer {
           : 'matrix';
 
       const chars = new Array(trailLen);
+      const charIndices = new Uint8Array(trailLen);
       for (let k = 0; k < trailLen; k++) {
-        chars[k] = MATRIX_GLYPHS[Math.floor(hash01(c * 97 + k * 17 + 3) * MATRIX_GLYPHS.length)];
+        const gIdx = Math.floor(hash01(c * 97 + k * 17 + 3) * MATRIX_GLYPHS.length);
+        charIndices[k] = gIdx;
+        chars[k] = MATRIX_GLYPHS[gIdx];
       }
+
+      const xPos = (c + 0.5) * this.stepX;
+      const inCenterZone = Math.abs(xPos / Math.max(1, w) - 0.5) < 0.24;
+      const depthAlpha = depth === 2 ? 0.95 : depth === 1 ? 0.68 : 0.38;
+      const centerAtten = inCenterZone ? (depth === 2 ? 0.58 : 0.46) : 1.0;
 
       this.streams[c] = {
         col: c,
-        x: (c + 0.5) * this.stepX,
+        x: xPos,
         headRow: randRange(2, this.rows + trailLen * 0.4),
         speed:
           depth === 2
@@ -176,7 +414,10 @@ export class MatrixLayer {
         depth,
         trailLen,
         theme,
+        baseAlpha: depthAlpha * centerAtten,
+        scale: this.glyphScale * (depth === 2 ? 1.0 : depth === 1 ? 0.85 : 0.72),
         chars,
+        charIndices,
         mutateAccum: randRange(0, 0.16),
         mutateInterval: randRange(0.08, 0.22),
         boost: 0
@@ -305,10 +546,25 @@ export class MatrixLayer {
         tailColor: i % 2 === 0 ? 'tokyoTower' : 'neonMagenta'
       };
     }
+
+    // 8. Precompute static geometry bounds, searchlight reach & 1D street reflection LUTs
+    this._beamLen = Math.hypot(w, h) * 0.72;
+    let minTop = this.tower.baseY - this.tower.height - 20;
+    for (let i = 0; i < this.farArcologies.length; i++) {
+      const tY = this.horizonY - this.farArcologies[i].height - 44;
+      if (tY < minTop) minTop = tY;
+    }
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      const tY = b.topY - b.spireH - 18;
+      if (tY < minTop) minTop = tY;
+    }
+    this._skylineTopY = Math.max(0, Math.floor(minTop));
+    this._reflLutNormal = this.buildReflectionLut(this.stepX * 0.95);
+    this._reflLutEco = this.buildReflectionLut(this.stepX * 1.8);
   }
 
   spawnSparks(x, y, count = 20) {
-    const colors = ['matrixHead', 'matrixBright', 'neonCyan', 'neonMagenta', 'neonAmber'];
     for (let i = 0; i < count; i++) {
       const sp = this.sparkPool.acquire(true);
       if (!sp) break;
@@ -322,7 +578,7 @@ export class MatrixLayer {
       sp.age = 0;
       sp.life = randRange(0.55, 1.2);
       sp.char = MATRIX_GLYPHS[Math.floor(Math.random() * MATRIX_GLYPHS.length)];
-      sp.colorKey = colors[i % colors.length];
+      sp.colorKey = SPARK_COLORS[i % SPARK_COLORS.length];
       sp.scale = randRange(0.74, 1.05);
     }
   }
@@ -346,7 +602,9 @@ export class MatrixLayer {
       const s = this.streams[i];
       if (Math.abs(s.x - x) < 130) {
         s.boost = Math.min(1.5, s.boost + 1.05);
-        s.chars[0] = MATRIX_GLYPHS[Math.floor(Math.random() * MATRIX_GLYPHS.length)];
+        const gIdx = Math.floor(Math.random() * MATRIX_GLYPHS.length);
+        s.charIndices[0] = gIdx;
+        s.chars[0] = MATRIX_GLYPHS[gIdx];
       }
     }
     this.spawnPuddle(x, clamp(Math.max(y, this.horizonY + 12), this.horizonY + 8, this.height - 8), 'neonMagenta');
@@ -402,8 +660,12 @@ export class MatrixLayer {
       if (s.mutateAccum >= s.mutateInterval) {
         s.mutateAccum = 0;
         const idx = Math.floor(Math.random() * s.trailLen);
-        s.chars[idx] = MATRIX_GLYPHS[Math.floor(Math.random() * MATRIX_GLYPHS.length)];
-        s.chars[0] = MATRIX_GLYPHS[Math.floor(Math.random() * MATRIX_GLYPHS.length)];
+        const gIdx1 = Math.floor(Math.random() * MATRIX_GLYPHS.length);
+        const gIdx0 = Math.floor(Math.random() * MATRIX_GLYPHS.length);
+        s.charIndices[idx] = gIdx1;
+        s.chars[idx] = MATRIX_GLYPHS[gIdx1];
+        s.charIndices[0] = gIdx0;
+        s.chars[0] = MATRIX_GLYPHS[gIdx0];
       }
     }
 
@@ -558,7 +820,7 @@ export class MatrixLayer {
   }
 
   ensureSkylineCache(atlas, ecoActive) {
-    const dpr = atlas.dpr || 1;
+    const dpr = Math.min(atlas.dpr || 1, 1.25);
     const style = atlas.glyphStyle || 'classic';
     const w = this.width;
     const h = this.height;
@@ -573,22 +835,23 @@ export class MatrixLayer {
       return this._skylineCanvas;
     }
 
+    if (typeof atlas.ensureCapacityFor === 'function') {
+      atlas.ensureCapacityFor(512);
+    }
+
+    const cropY = this._skylineTopY;
+    const cropH = Math.max(1, h - cropY);
     const pxW = Math.max(1, Math.ceil(w * dpr));
-    const pxH = Math.max(1, Math.ceil(h * dpr));
+    const pxH = Math.max(1, Math.ceil(cropH * dpr));
     let cache = this._skylineCanvas;
     if (!cache || cache.width !== pxW || cache.height !== pxH) {
-      if (typeof OffscreenCanvas !== 'undefined') {
-        cache = new OffscreenCanvas(pxW, pxH);
-      } else {
-        cache = document.createElement('canvas');
-        cache.width = pxW;
-        cache.height = pxH;
-      }
+      cache = createOffscreen(pxW, pxH);
     }
 
     const sctx = cache.getContext('2d');
-    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sctx.clearRect(0, 0, w, h);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, pxW, pxH);
+    sctx.setTransform(dpr, 0, 0, dpr, 0, -cropY * dpr);
 
     // 1. Varied far cyberpunk megastructures (ziggurat, twin towers, asymmetric blade monoliths)
     for (let i = 0; i < this.farArcologies.length; i++) {
@@ -858,35 +1121,33 @@ export class MatrixLayer {
     this._skylineDpr = dpr;
     this._skylineEco = ecoActive;
     this._skylineGlyphStyle = style;
+    this._skylineCropY = cropY;
+    this._skylineCropH = cropH;
     return cache;
   }
 
   renderSearchlights(ctx, time, overdrive) {
-    const beamLen = Math.hypot(this.width, this.height) * 0.72;
+    const beamLen = this._beamLen;
+    const spread = overdrive ? 0.13 : 0.095;
+    const bxEnd = Math.cos(spread) * beamLen;
+    const bySpan = Math.sin(spread) * beamLen;
+    const grads = overdrive ? this._searchGradsOverdrive : this._searchGradsNormal;
+
     ctx.globalAlpha = 1;
     for (let i = 0; i < this.searchlights.length; i++) {
       const sl = this.searchlights[i];
       const ang = sl.baseAngle + Math.sin(time * sl.speed + sl.phase) * sl.amp + this.pointerNormX * 0.08;
-      const spread = overdrive ? 0.13 : 0.095;
-      const bx = sl.baseX;
-      const by = sl.baseY;
-      const x1 = bx + Math.cos(ang - spread) * beamLen;
-      const y1 = by + Math.sin(ang - spread) * beamLen;
-      const x2 = bx + Math.cos(ang + spread) * beamLen;
-      const y2 = by + Math.sin(ang + spread) * beamLen;
-
-      const grad = ctx.createLinearGradient(bx, by, (x1 + x2) * 0.5, (y1 + y2) * 0.5);
-      grad.addColorStop(0, sl.rgba);
-      grad.addColorStop(0.55, overdrive ? 'rgba(34, 211, 238, 0.035)' : 'rgba(16, 185, 129, 0.02)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-      ctx.fillStyle = grad;
+      ctx.save();
+      ctx.translate(sl.baseX, sl.baseY);
+      ctx.rotate(ang);
+      ctx.fillStyle = grads[i];
       ctx.beginPath();
-      ctx.moveTo(bx, by);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(bxEnd, -bySpan);
+      ctx.lineTo(bxEnd, bySpan);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -894,15 +1155,18 @@ export class MatrixLayer {
     const w = this.width;
     const h = this.height;
     const overdrive = this.overdriveTimer > 0;
+    const useIndexed = typeof atlas.drawGlyphIndexed === 'function' && !atlas.hasCustomDrawGlyph();
+    if (useIndexed) {
+      this.ensureAtlasMaps(atlas);
+    }
+    this.ensureRenderGradients(ctx);
+    if (!ecoActive || (this.scanlineY >= 0 && this.scanlineY <= h)) {
+      this.ensureSprites();
+    }
 
     // 1. Cyber-smog Neo-Tokyo ambient horizon dome + sweeping volumetric searchlights
-    const hazeGrad = ctx.createLinearGradient(0, h * 0.36, 0, h);
-    hazeGrad.addColorStop(0, 'rgba(2, 10, 8, 0)');
-    hazeGrad.addColorStop(0.55, overdrive ? 'rgba(34, 211, 238, 0.14)' : 'rgba(16, 185, 129, 0.08)');
-    hazeGrad.addColorStop(0.82, overdrive ? 'rgba(244, 114, 182, 0.18)' : 'rgba(244, 114, 182, 0.10)');
-    hazeGrad.addColorStop(1, 'rgba(4, 8, 18, 0.42)');
     ctx.globalAlpha = 1;
-    ctx.fillStyle = hazeGrad;
+    ctx.fillStyle = overdrive ? this._hazeGradOverdrive : this._hazeGradNormal;
     ctx.fillRect(0, h * 0.36, w, h * 0.64);
 
     if (!ecoActive) {
@@ -911,52 +1175,67 @@ export class MatrixLayer {
 
     // 2. Dense 3-plane cascading Matrix Digital Rain
     const colStep = ecoActive ? 2 : 1;
+    const stepY = this.stepY;
+    const horizonLimit = this.horizonY + 8;
+    const maxVisibleRow = Math.floor(horizonLimit / stepY - 0.5);
+    const scanY = this.scanlineY;
+    const scanBand = stepY * 2.8;
+    const charAtlas = this._matrixCharAtlasIdx;
+    const colorRows = this._colorRowIdx;
+    let lastAlpha = -1;
+
     for (let i = 0; i < this.streams.length; i += colStep) {
       const s = this.streams[i];
-      const nx = s.x / Math.max(1, w);
-      const inCenterZone = Math.abs(nx - 0.5) < 0.24;
-      const depthAlpha = s.depth === 2 ? 0.95 : s.depth === 1 ? 0.68 : 0.38;
-      const centerAtten = inCenterZone ? (s.depth === 2 ? 0.58 : 0.46) : 1.0;
-      const scale = this.glyphScale * (s.depth === 2 ? 1.0 : s.depth === 1 ? 0.85 : 0.72);
       const headInt = Math.floor(s.headRow);
+      const kStart = Math.max(0, headInt - maxVisibleRow);
+      const kEnd = Math.min(s.trailLen - 1, headInt);
+      if (kStart > kEnd) continue;
 
-      for (let k = 0; k < s.trailLen; k++) {
-        const row = headInt - k;
-        if (row < 0) continue;
-        const gy = (row + 0.5) * this.stepY;
-        if (gy > this.horizonY + 8) continue;
+      const baseScale = s.scale;
+      const streamAlpha = s.baseAlpha * (1 + s.boost * 0.48);
+      const trailLut = TRAIL_ALPHA_LUT[s.trailLen];
+      const isCyan = s.theme === 'cyan';
+      const isMagenta = s.theme === 'magenta';
+      const depth = s.depth;
+      const sx = s.x;
 
-        const trailFrac = k / Math.max(1, s.trailLen - 1);
-        const scanNear =
-          this.scanlineY >= 0 && Math.abs(gy - this.scanlineY) < this.stepY * 2.8 ? 0.58 : 0;
-        const alpha = clamp(
-          depthAlpha * centerAtten * Math.pow(1 - trailFrac, 1.32) * (1 + s.boost * 0.48) + scanNear,
-          0.03,
-          1
-        );
+      for (let k = kStart; k <= kEnd; k++) {
+        const gy = (headInt - k + 0.5) * stepY;
+        const scanNear = scanY >= 0 && Math.abs(gy - scanY) < scanBand ? 0.58 : 0;
+        const alpha = clamp(streamAlpha * trailLut[k] + scanNear, 0.03, 1);
 
-        let colorKey;
+        let ckIdx;
         let glow = false;
         if (k === 0 || scanNear > 0.3) {
-          colorKey = 'matrixHead';
-          glow = !ecoActive && s.depth >= 1;
-        } else if (overdrive && (s.col + k) % 4 === 0) {
-          colorKey = k < 4 ? 'neonCyan' : 'neonMagenta';
+          ckIdx = CK_HEAD;
+          glow = !ecoActive && depth >= 1;
+        } else if (overdrive && ((s.col + k) & 3) === 0) {
+          ckIdx = k < 4 ? CK_CYAN : CK_MAGENTA;
           glow = !ecoActive && k < 3;
-        } else if (s.theme === 'cyan') {
-          colorKey = k < 4 ? 'neonCyan' : k < 8 ? 'tokyoWindow' : 'matrixFade';
+        } else if (isCyan) {
+          ckIdx = k < 4 ? CK_CYAN : k < 8 ? CK_WINDOW : CK_FADE;
           glow = !ecoActive && k < 2;
-        } else if (s.theme === 'magenta') {
-          colorKey = k < 4 ? 'neonMagenta' : k < 8 ? 'neonPink' : 'matrixFade';
+        } else if (isMagenta) {
+          ckIdx = k < 4 ? CK_MAGENTA : k < 8 ? CK_PINK : CK_FADE;
           glow = !ecoActive && k < 2;
         } else {
-          colorKey =
-            k < 3 ? 'matrixBright' : k < 7 ? 'matrixMid' : k < 12 ? 'matrixDark' : 'matrixFade';
-          glow = !ecoActive && k <= 2 && s.depth === 2;
+          ckIdx = k < 3 ? CK_BRIGHT : k < 7 ? CK_MID : k < 12 ? CK_DARK : CK_FADE;
+          glow = !ecoActive && k <= 2 && depth === 2;
         }
 
-        ctx.globalAlpha = alpha;
-        atlas.drawGlyph(ctx, s.chars[k], colorKey, glow, s.x, gy, scale);
+        if (Math.abs(alpha - lastAlpha) > 0.035) {
+          ctx.globalAlpha = alpha;
+          lastAlpha = alpha;
+        }
+        if (useIndexed) {
+          const cIdx = charAtlas[s.charIndices[k]];
+          const rIdx = colorRows[ckIdx];
+          if (cIdx >= 0 && rIdx >= 0) {
+            atlas.drawGlyphIndexed(ctx, cIdx, rIdx, glow, sx, gy, baseScale);
+          }
+        } else {
+          atlas.drawGlyph(ctx, s.chars[k], MATRIX_COLOR_KEYS[ckIdx], glow, sx, gy, baseScale);
+        }
       }
     }
 
@@ -973,10 +1252,10 @@ export class MatrixLayer {
       }
     }
 
-    // 4. Cached 3-layer Neo-Tokyo Metropolis, Arcologies, Tokyo Tower & Viaduct
+    // 4. Cached 3-layer Neo-Tokyo Metropolis, Arcologies, Tokyo Tower & Viaduct (vertically cropped)
     const skyline = this.ensureSkylineCache(atlas, ecoActive);
     ctx.globalAlpha = 1;
-    ctx.drawImage(skyline, 0, 0, w, h);
+    ctx.drawImage(skyline, 0, this._skylineCropY, w, this._skylineCropH);
 
     // 5. Animated Tokyo Tower beacon & pulsing observation deck highlights
     const beaconPulse = 0.5 + 0.5 * Math.sin(time * 3.6);
@@ -992,41 +1271,39 @@ export class MatrixLayer {
     );
 
     // 6. Live Framed Vertical Katakana Neon Billboards with animated marquee sweep
+    const signStepY = stepY * 0.92;
     for (let i = 0; i < this.neonSigns.length; i++) {
       const sign = this.neonSigns[i];
       const stable = Math.sin(time * 8.2 + sign.phase) > -0.84;
       const flicker = stable ? 0.78 + 0.20 * Math.sin(time * 2.4 + sign.phase) : 0.22;
       const sweepIdx = Math.floor((time * 2.6 + sign.phase) % Math.max(1, sign.chars.length));
-      const boxH = sign.chars.length * this.stepY * 0.92;
+      const boxH = sign.chars.length * signStepY;
 
-      // Subtle neon ambient bloom halo cast around framed sign
+      // Subtle neon ambient bloom halo cast around framed sign (pre-baked sprite)
       if (!ecoActive && stable) {
-        const signGrad = ctx.createRadialGradient(sign.x, sign.topY + boxH * 0.45, 2, sign.x, sign.topY + boxH * 0.45, 34);
-        signGrad.addColorStop(
-          0,
-          sign.colorKey === 'neonMagenta'
-            ? 'rgba(244, 114, 182, 0.16)'
-            : sign.colorKey === 'neonCyan'
-              ? 'rgba(34, 211, 238, 0.16)'
-              : 'rgba(74, 222, 128, 0.15)'
-        );
-        signGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        const sprite = this._neonHaloSprites[sign.colorKey] || this._neonHaloSprites.matrixBright;
         ctx.globalAlpha = 1;
-        ctx.fillStyle = signGrad;
-        ctx.beginPath();
-        ctx.arc(sign.x, sign.topY + boxH * 0.45, 34, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.drawImage(sprite, sign.x - 34, sign.topY + boxH * 0.45 - 34);
       }
 
-      for (let k = 0; k < sign.chars.length; k++) {
-        const sy = sign.topY + k * this.stepY * 0.92;
-        if (sign.bordered) {
-          ctx.globalAlpha = flicker * 0.48;
+      if (sign.bordered) {
+        ctx.globalAlpha = flicker * 0.48;
+        for (let k = 0; k < sign.chars.length; k++) {
+          const sy = sign.topY + k * signStepY;
           atlas.drawGlyph(ctx, '│', sign.colorKey, false, sign.x - 8.5, sy, 0.66);
           atlas.drawGlyph(ctx, '│', sign.colorKey, false, sign.x + 8.5, sy, 0.66);
         }
-        const isLitChar = k === sweepIdx || (overdrive && k % 2 === 0);
-        ctx.globalAlpha = clamp(flicker * (isLitChar ? 1.2 : 0.92), 0.15, 1);
+      }
+
+      let signLastAlpha = -1;
+      for (let k = 0; k < sign.chars.length; k++) {
+        const sy = sign.topY + k * signStepY;
+        const isLitChar = k === sweepIdx || (overdrive && (k & 1) === 0);
+        const a = clamp(flicker * (isLitChar ? 1.2 : 0.92), 0.15, 1);
+        if (Math.abs(a - signLastAlpha) > 0.03) {
+          ctx.globalAlpha = a;
+          signLastAlpha = a;
+        }
         atlas.drawGlyph(
           ctx,
           sign.chars[k],
@@ -1047,8 +1324,8 @@ export class MatrixLayer {
       ctx.globalAlpha = pulse * 0.55;
       atlas.drawGlyph(ctx, '║', rb.colorKey, false, startX - 9, rb.y, 0.68);
       atlas.drawGlyph(ctx, '║', rb.colorKey, false, startX + rb.chars.length * 9.5, rb.y, 0.68);
+      ctx.globalAlpha = pulse;
       for (let k = 0; k < rb.chars.length; k++) {
-        ctx.globalAlpha = pulse;
         atlas.drawGlyph(ctx, rb.chars[k], rb.colorKey, !ecoActive, startX + k * 9.5, rb.y, 0.74);
       }
     }
@@ -1057,15 +1334,10 @@ export class MatrixLayer {
     for (let i = 0; i < this.trains.length; i++) {
       const tr = this.trains[i];
       const ty = this.viaductY - (tr.dir > 0 ? 5 : 2);
-      // Headlight beam cone
-      if (!ecoActive) {
-        const beamX = tr.x + tr.dir * 26;
-        const hg = ctx.createRadialGradient(tr.x + tr.dir * 4, ty, 2, beamX, ty, 38);
-        hg.addColorStop(0, tr.dir > 0 ? 'rgba(34, 211, 238, 0.34)' : 'rgba(251, 191, 36, 0.30)');
-        hg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      // Headlight beam cone (pre-baked sprite)
+      if (!ecoActive && tr.x > -50 && tr.x < w + 50) {
         ctx.globalAlpha = 1;
-        ctx.fillStyle = hg;
-        ctx.fillRect(tr.x - 42, ty - 16, 84, 32);
+        ctx.drawImage(this._headlightSprites[tr.dir > 0 ? 1 : 0], tr.x - 42, ty - 16);
       }
 
       for (let seg = 0; seg < tr.length; seg++) {
@@ -1073,7 +1345,7 @@ export class MatrixLayer {
         if (sx < -14 || sx > w + 14) continue;
         const isNose = seg === 0;
         const isTail = seg === tr.length - 1;
-        const ch = isNose ? (tr.dir > 0 ? '>' : '<') : isTail ? '~' : seg % 2 === 0 ? '═' : '#';
+        const ch = isNose ? (tr.dir > 0 ? '>' : '<') : isTail ? '~' : (seg & 1) === 0 ? '═' : '#';
         const col = isNose ? tr.headColor : isTail ? 'tokyoTower' : tr.colorKey;
         ctx.globalAlpha = isNose ? 0.98 : 0.86 - seg * 0.04;
         atlas.drawGlyph(ctx, ch, col, !ecoActive && (isNose || seg < 3), sx, ty, 0.74);
@@ -1087,71 +1359,106 @@ export class MatrixLayer {
       }
     }
 
-    // 8. Shimmering wet-street neon reflections aligned to Tokyo Tower & billboards
-    const reflStepX = this.stepX * (ecoActive ? 1.8 : 0.95);
+    // 8. Shimmering wet-street neon reflections aligned to Tokyo Tower & billboards (1D column LUT)
+    const reflLut = ecoActive ? this._reflLutEco : this._reflLutNormal;
     const reflRows = ecoActive ? 4 : 8;
-    const pillars = this.reflectionPillars;
+    const reflCount = reflLut.count;
+    const reflXs = reflLut.xs;
+    const reflBoosts = reflLut.boosts;
+    const reflColIds = reflLut.colIds;
+    const reflColKeys = reflLut.colKeys;
+    const reflScale = this.glyphScale * 0.78;
+    const waterAtlas = this._waterCharAtlasIdx;
+    const odMult = overdrive ? 1.35 : 1;
+    const time25 = time * 2.5;
+    const time17 = time * 1.7;
+    const time24 = time * 2.4;
+    lastAlpha = -1;
+
     for (let r = 0; r < reflRows; r++) {
-      const ry = this.horizonY + 8 + r * (this.stepY * 0.84);
+      const ry = this.horizonY + 8 + r * (stepY * 0.84);
       if (ry > h - 2) break;
-      const rowFade = 1 - r / Math.max(1, reflRows + 1);
-      for (let x = 10; x < w - 10; x += reflStepX) {
-        const ripple = Math.sin(x * 0.055 + time * 2.5 + r * 1.35) + 0.45 * Math.cos(x * 0.025 - time * 1.7 + r);
+      const rowFade = (1 - r / Math.max(1, reflRows + 1)) * odMult;
+      const allowRowGlow = r < 3 && !ecoActive;
+      const rPhaseA = time25 + r * 1.35;
+      const rPhaseB = r - time17;
+
+      for (let ci = 0; ci < reflCount; ci++) {
+        const x = reflXs[ci];
+        const ripple = Math.sin(x * 0.055 + rPhaseA) + 0.45 * Math.cos(x * 0.025 + rPhaseB);
         if (ripple < -0.15) continue;
 
-        let bestCol = 'matrixMid';
-        let boost = 0.14;
-        for (let p = 0; p < pillars.length; p++) {
-          const pl = pillars[p];
-          const dist = Math.abs(x - pl.x);
-          if (dist < pl.halfW) {
-            const weight = (1 - dist / pl.halfW) * pl.intensity;
-            if (weight > boost) {
-              boost = weight;
-              bestCol = pl.colorKey;
-            }
-          }
+        const boost = reflBoosts[ci];
+        const wIdx = (Math.floor(x * 0.12 + time24) + r) % WATER_CHARS.length;
+        const alpha = clamp((0.12 + boost * 0.44 + (ripple > 0 ? ripple * 0.14 : 0)) * rowFade, 0.04, 0.88);
+        if (Math.abs(alpha - lastAlpha) > 0.04) {
+          ctx.globalAlpha = alpha;
+          lastAlpha = alpha;
         }
-
-        const ch = WATER_CHARS[(Math.floor(x * 0.12 + time * 2.4) + r) % WATER_CHARS.length];
-        ctx.globalAlpha = clamp((0.12 + boost * 0.44 + Math.max(0, ripple) * 0.14) * rowFade * (overdrive ? 1.35 : 1), 0.04, 0.88);
-        atlas.drawGlyph(ctx, ch, bestCol, boost > 0.52 && r < 3 && !ecoActive, x, ry, this.glyphScale * 0.78);
+        if (useIndexed) {
+          const cIdx = waterAtlas[wIdx];
+          const rIdx = colorRows[reflColIds[ci]];
+          if (cIdx >= 0 && rIdx >= 0) {
+            atlas.drawGlyphIndexed(
+              ctx,
+              cIdx,
+              rIdx,
+              allowRowGlow && boost > 0.52,
+              x,
+              ry,
+              reflScale
+            );
+          }
+        } else {
+          atlas.drawGlyph(
+            ctx,
+            WATER_CHARS[wIdx],
+            reflColKeys[ci],
+            allowRowGlow && boost > 0.52,
+            x,
+            ry,
+            reflScale
+          );
+        }
       }
     }
 
     // Wet-street raindrop puddles
     const puddles = this.puddlePool.items;
+    lastAlpha = -1;
     for (let i = 0; i < puddles.length; i++) {
       const p = puddles[i];
       if (!p.active) continue;
       const pt = p.age / p.duration;
       const rad = p.maxRadius * pt;
-      ctx.globalAlpha = (1 - pt) * 0.56;
+      const a = (1 - pt) * 0.56;
+      if (Math.abs(a - lastAlpha) > 0.04) {
+        ctx.globalAlpha = a;
+        lastAlpha = a;
+      }
       atlas.drawGlyph(ctx, '(', p.colorKey, false, p.x - rad, p.y, 0.66);
       atlas.drawGlyph(ctx, ')', p.colorKey, false, p.x + rad, p.y, 0.66);
     }
 
-    // 9. Dual-tone cyber scanline wave
-    if (this.scanlineY >= 0 && this.scanlineY <= h) {
-      const scanGrad = ctx.createLinearGradient(0, this.scanlineY - 26, 0, this.scanlineY + 26);
-      scanGrad.addColorStop(0, 'rgba(34, 211, 238, 0)');
-      scanGrad.addColorStop(0.45, 'rgba(74, 222, 128, 0.24)');
-      scanGrad.addColorStop(0.55, 'rgba(34, 211, 238, 0.24)');
-      scanGrad.addColorStop(1, 'rgba(244, 114, 182, 0)');
+    // 9. Dual-tone cyber scanline wave (pre-baked sprite)
+    if (scanY >= 0 && scanY <= h) {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = scanGrad;
-      ctx.fillRect(0, this.scanlineY - 26, w, 52);
+      ctx.drawImage(this._scanSprite, 0, scanY - 26, w, 52);
     }
 
     // 10. Digital glitch sparks
     const sparks = this.sparkPool.items;
+    lastAlpha = -1;
     for (let i = 0; i < sparks.length; i++) {
       const sp = sparks[i];
       if (!sp.active) continue;
       const st = sp.age / sp.life;
       const alpha = (1 - st) * 0.96;
       if (alpha <= 0.03) continue;
-      ctx.globalAlpha = alpha;
+      if (Math.abs(alpha - lastAlpha) > 0.04) {
+        ctx.globalAlpha = alpha;
+        lastAlpha = alpha;
+      }
       atlas.drawGlyph(ctx, sp.char, sp.colorKey, !ecoActive, sp.x, sp.y, sp.scale);
     }
 

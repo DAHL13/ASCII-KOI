@@ -110,12 +110,6 @@
   "biomeGroupPanoramicMeta": {
     "message": "Escenarios panorámicos"
   },
-  "biomeGroupCosmos": {
-    "message": "Cosmos y cielo nocturno"
-  },
-  "biomeGroupJapan": {
-    "message": "Cultura japonesa"
-  },
   "spaceControlsAria": {
     "message": "Controles de espacio profundo"
   },
@@ -889,18 +883,6 @@
   },
   "zenToastSuffix": {
     "message": "o mueve el cursor arriba a la derecha para volver"
-  },
-  "greetingMorning": {
-    "message": "Buenos días"
-  },
-  "greetingAfternoon": {
-    "message": "Buenas tardes"
-  },
-  "greetingEvening": {
-    "message": "Buenas noches"
-  },
-  "greetingWithName": {
-    "message": "$1, $2"
   },
   "speciesKoiShort": {
     "message": "Koi"

@@ -28,25 +28,33 @@ export class MantaRay extends AquaticCreature {
       maxTailT: 1.06,
       tailExtraProj: 1.4
     });
+    this.buildBodyRadiusLut((t) => this._evalWingBaseRaw(t), 1.06, 128);
   }
 
-  wingHalfSpanAt(t) {
+  _evalWingBaseRaw(t) {
     if (t < 0 || t > 1.06) return 0;
     if (t < 0.08) {
       const s = t / 0.08;
       return this.maxRadius * (0.08 + 0.12 * Math.sin(s * Math.PI * 0.5));
     }
     if (t <= 0.62) {
-      const flap = 1 + 0.08 * Math.sin(this.swimPhase - t * 3.4);
       const u = (t - 0.08) / 0.54;
       const diamond = u < 0.48 ? u / 0.48 : 1 - (u - 0.48) / 0.52;
-      return this.maxRadius * lerp(0.18, 1.0, Math.pow(clamp(diamond, 0, 1), 0.72)) * flap;
+      return this.maxRadius * lerp(0.18, 1.0, Math.pow(clamp(diamond, 0, 1), 0.72));
     }
     if (t <= 0.76) {
       const s = (t - 0.62) / 0.14;
       return this.maxRadius * lerp(0.18, 0.05, s);
     }
     return this.maxRadius * 0.025;
+  }
+
+  wingHalfSpanAt(t) {
+    const base = this.sampleBodyRadiusLut(t);
+    if (t >= 0.08 && t <= 0.62) {
+      return base * (1 + 0.08 * Math.sin(this.swimPhase - t * 3.4));
+    }
+    return base;
   }
 
   evaluateCell(bestT, bestSignedDist, px, py, time, out) {

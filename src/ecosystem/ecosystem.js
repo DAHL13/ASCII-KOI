@@ -6,7 +6,7 @@ import { GalaxyLayer } from './galaxy.js';
 import { LilyPadLayer } from './lilies.js';
 import { MatrixLayer } from './matrix.js';
 import { OceanLayer } from './ocean.js';
-import { SpaceLayer } from './space.js';
+import { SPACE_PALETTES, SpaceLayer } from './space.js';
 import { GreatWaveLayer } from './wave.js';
 import { WeatherLayer } from './weather.js';
 
@@ -306,6 +306,34 @@ const ZERO_FLOW = (_x, _y, out) => {
   out.vy = 0;
 };
 
+const SPACE_PALETTE_THEMES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(SPACE_PALETTES).map(([key, pal]) => [
+      key,
+      Object.freeze({
+        ...BIOME_SOLAR_THEMES.space.night,
+        causticKey: pal.gold,
+        causticAltKey: pal.amber,
+        ripplePrimaryKey: pal.gold,
+        rippleSecondaryKey: pal.amber,
+        trailKey: pal.amber,
+        pelletKey: pal.core
+      })
+    ])
+  )
+);
+
+function isNonAquaticKey(biome) {
+  return (
+    biome === 'space' ||
+    biome === 'galaxy' ||
+    biome === 'aurora' ||
+    biome === 'wave' ||
+    biome === 'bamboo' ||
+    biome === 'matrix'
+  );
+}
+
 export class PondEcosystem {
   constructor(width, height, options = {}) {
     this.width = width;
@@ -323,31 +351,177 @@ export class PondEcosystem {
     this._solarCheckAccum = 0;
     this.time = 0;
 
+    this._spacePalette = SPACE_PALETTES[options.spacePalette] ? options.spacePalette : 'gold';
+    this._spaceOrbitSpeed = options.spaceOrbitSpeed;
+    this._oceanOptions = {
+      currentsEnabled: Boolean(options.currentsEnabled),
+      planktonEnabled: Boolean(options.planktonEnabled),
+      kelpEnabled: Boolean(options.kelpEnabled),
+      jellyfishEnabled: Boolean(options.jellyfishEnabled)
+    };
+
     this.causticPoints = [];
     this.fireflies = [];
+    this._aquaticInitialized = false;
 
-    this.liliesLayer = new LilyPadLayer(width, height);
+    this._liliesLayer = null;
+    this._oceanLayer = null;
+    this._spaceLayer = null;
+    this._auroraLayer = null;
+    this._waveLayer = null;
+    this._bambooLayer = null;
+    this._galaxyLayer = null;
+    this._matrixLayer = null;
+    this._dirtyLayers = Object.create(null);
+
     this.weatherLayer = new WeatherLayer(width, height, { onPetalLand: options.onPetalLand || null });
-    this.oceanLayer = new OceanLayer(width, height, {
-      currentsEnabled: options.currentsEnabled,
-      planktonEnabled: options.planktonEnabled,
-      kelpEnabled: options.kelpEnabled,
-      jellyfishEnabled: options.jellyfishEnabled
-    });
-    this.spaceLayer = new SpaceLayer(width, height, {
-      palette: options.spacePalette,
-      orbitSpeed: options.spaceOrbitSpeed
-    });
-    this.auroraLayer = new AuroraLayer(width, height);
-    this.waveLayer = new GreatWaveLayer(width, height);
-    this.bambooLayer = new BambooLayer(width, height);
-    this.galaxyLayer = new GalaxyLayer(width, height);
-    this.matrixLayer = new MatrixLayer(width, height);
 
-    this.initCaustics();
-    this.initFireflies();
-    this.weatherLayer.seedRain(this.rainEnabled);
-    this.weatherLayer.seedSnow(this.snowEnabled);
+    this._boundFlow = (x, y, out) => {
+      if (this._oceanLayer) {
+        this._oceanLayer.getFlowAt(x, y, this.time, out);
+      } else {
+        out.vx = 0;
+        out.vy = 0;
+      }
+    };
+    this._onBubblePop = (x, y) => {
+      this.weatherLayer.spawnRainRipple(x, y);
+    };
+
+    if (this.isNonAquaticBiome()) {
+      this._ensureNonAquaticLayer(this.biome);
+      if (this.firefliesMode === 'on') {
+        this.initFireflies();
+      }
+    } else {
+      this._ensureAquaticInitialized();
+      this.weatherLayer.seedRain(this.rainEnabled);
+      this.weatherLayer.seedSnow(this.snowEnabled);
+    }
+  }
+
+  _ensureAquaticInitialized() {
+    if (!this._aquaticInitialized) {
+      this._aquaticInitialized = true;
+      this.initCaustics();
+      if (this.fireflies.length === 0) {
+        this.initFireflies();
+      }
+    }
+    if (this.liliesEnabled) {
+      void this.liliesLayer;
+    }
+    if (this._hasAnyOceanFeature()) {
+      void this.oceanLayer;
+    }
+  }
+
+  _hasAnyOceanFeature() {
+    const o = this._oceanOptions;
+    return o.currentsEnabled || o.planktonEnabled || o.kelpEnabled || o.jellyfishEnabled;
+  }
+
+  _ensureLayerFresh(key, layer) {
+    if (this._dirtyLayers[key]) {
+      this._dirtyLayers[key] = false;
+      layer.resize(this.width, this.height);
+    }
+    return layer;
+  }
+
+  get liliesLayer() {
+    if (!this._liliesLayer) {
+      this._liliesLayer = new LilyPadLayer(this.width, this.height);
+      this._dirtyLayers.lilies = false;
+    }
+    return this._ensureLayerFresh('lilies', this._liliesLayer);
+  }
+
+  get oceanLayer() {
+    if (!this._oceanLayer) {
+      this._oceanLayer = new OceanLayer(this.width, this.height, this._oceanOptions);
+      this._dirtyLayers.ocean = false;
+    }
+    return this._ensureLayerFresh('ocean', this._oceanLayer);
+  }
+
+  get spaceLayer() {
+    if (!this._spaceLayer) {
+      this._spaceLayer = new SpaceLayer(this.width, this.height, {
+        palette: this._spacePalette,
+        orbitSpeed: this._spaceOrbitSpeed
+      });
+      this._dirtyLayers.space = false;
+    }
+    return this._ensureLayerFresh('space', this._spaceLayer);
+  }
+
+  get auroraLayer() {
+    if (!this._auroraLayer) {
+      this._auroraLayer = new AuroraLayer(this.width, this.height);
+      this._dirtyLayers.aurora = false;
+    }
+    return this._ensureLayerFresh('aurora', this._auroraLayer);
+  }
+
+  get waveLayer() {
+    if (!this._waveLayer) {
+      this._waveLayer = new GreatWaveLayer(this.width, this.height);
+      this._dirtyLayers.wave = false;
+    }
+    return this._ensureLayerFresh('wave', this._waveLayer);
+  }
+
+  get bambooLayer() {
+    if (!this._bambooLayer) {
+      this._bambooLayer = new BambooLayer(this.width, this.height);
+      this._dirtyLayers.bamboo = false;
+    }
+    return this._ensureLayerFresh('bamboo', this._bambooLayer);
+  }
+
+  get galaxyLayer() {
+    if (!this._galaxyLayer) {
+      this._galaxyLayer = new GalaxyLayer(this.width, this.height);
+      this._dirtyLayers.galaxy = false;
+    }
+    return this._ensureLayerFresh('galaxy', this._galaxyLayer);
+  }
+
+  get matrixLayer() {
+    if (!this._matrixLayer) {
+      this._matrixLayer = new MatrixLayer(this.width, this.height);
+      this._dirtyLayers.matrix = false;
+    }
+    return this._ensureLayerFresh('matrix', this._matrixLayer);
+  }
+
+  _ensureNonAquaticLayer(biome) {
+    if (biome === 'space') return this.spaceLayer;
+    if (biome === 'aurora') return this.auroraLayer;
+    if (biome === 'wave') return this.waveLayer;
+    if (biome === 'bamboo') return this.bambooLayer;
+    if (biome === 'galaxy') return this.galaxyLayer;
+    if (biome === 'matrix') return this.matrixLayer;
+    return null;
+  }
+
+  _disposeBiomeCaches(biome) {
+    if (biome === 'aurora' && this._auroraLayer && this._auroraLayer.disposeCaches) {
+      this._auroraLayer.disposeCaches();
+    } else if (biome === 'wave' && this._waveLayer && this._waveLayer.disposeCaches) {
+      this._waveLayer.disposeCaches();
+    } else if (biome === 'galaxy' && this._galaxyLayer && this._galaxyLayer.disposeCaches) {
+      this._galaxyLayer.disposeCaches();
+    } else if (biome === 'matrix' && this._matrixLayer && this._matrixLayer.disposeCaches) {
+      this._matrixLayer.disposeCaches();
+    } else if (biome === 'bamboo' && this._bambooLayer && this._bambooLayer.disposeCaches) {
+      this._bambooLayer.disposeCaches();
+    } else if (biome === 'space' && this._spaceLayer && this._spaceLayer.disposeCaches) {
+      this._spaceLayer.disposeCaches();
+    } else if (!isNonAquaticKey(biome) && this._liliesLayer && this._liliesLayer.disposeCaches) {
+      this._liliesLayer.disposeCaches();
+    }
   }
 
   resolveSolarPhase() {
@@ -370,14 +544,26 @@ export class PondEcosystem {
 
   setBiome(biome) {
     const nextBiome = BIOME_KEYS.includes(biome) ? biome : 'pond';
+    const prevBiome = this.biome;
     const wasNonAquatic = this.isNonAquaticBiome();
     this.biome = nextBiome;
+
+    if (prevBiome !== nextBiome) {
+      if (isNonAquaticKey(prevBiome) || isNonAquaticKey(nextBiome)) {
+        this._disposeBiomeCaches(prevBiome);
+      }
+    }
+
     if (this.isNonAquaticBiome()) {
+      this._ensureNonAquaticLayer(nextBiome);
       this.weatherLayer.seedRain(false);
       this.weatherLayer.seedSnow(false);
-    } else if (wasNonAquatic) {
-      if (this.rainEnabled) this.weatherLayer.seedRain(true);
-      if (this.snowEnabled) this.weatherLayer.seedSnow(true);
+    } else {
+      this._ensureAquaticInitialized();
+      if (wasNonAquatic) {
+        if (this.rainEnabled) this.weatherLayer.seedRain(true);
+        if (this.snowEnabled) this.weatherLayer.seedSnow(true);
+      }
     }
   }
 
@@ -417,20 +603,25 @@ export class PondEcosystem {
   }
 
   setSpacePalette(palette) {
-    this.spaceLayer.setPalette(palette);
+    this._spacePalette = SPACE_PALETTES[palette] ? palette : 'gold';
+    if (this._spaceLayer) {
+      this._spaceLayer.setPalette(this._spacePalette);
+    }
   }
 
   setSpaceOrbitSpeed(speed) {
-    this.spaceLayer.setOrbitSpeed(speed);
+    this._spaceOrbitSpeed = speed;
+    if (this._spaceLayer) {
+      this._spaceLayer.setOrbitSpeed(speed);
+    }
   }
 
   setPointer(x, y, active) {
-    this.spaceLayer.setPointer(x, y, active);
-    this.auroraLayer.setPointer(x, y, active);
-    this.waveLayer.setPointer(x, y, active);
-    this.bambooLayer.setPointer(x, y, active);
-    this.galaxyLayer.setPointer(x, y, active);
-    this.matrixLayer.setPointer(x, y, active);
+    if (!this.isNonAquaticBiome()) return;
+    const layer = this._ensureNonAquaticLayer(this.biome);
+    if (layer && layer.setPointer) {
+      layer.setPointer(x, y, active);
+    }
   }
 
   triggerSpacePulse(x, y, count = 8) {
@@ -482,23 +673,39 @@ export class PondEcosystem {
   }
 
   setCurrentsEnabled(enabled) {
-    this.oceanLayer.currentsEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    this._oceanOptions.currentsEnabled = next;
+    if (this._oceanLayer || next) {
+      this.oceanLayer.currentsEnabled = next;
+    }
   }
 
   setPlanktonEnabled(enabled) {
-    this.oceanLayer.planktonEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    this._oceanOptions.planktonEnabled = next;
+    if (this._oceanLayer || next) {
+      this.oceanLayer.planktonEnabled = next;
+    }
   }
 
   isPlanktonEnabled() {
-    return this.oceanLayer.planktonEnabled;
+    return this._oceanLayer ? this._oceanLayer.planktonEnabled : this._oceanOptions.planktonEnabled;
   }
 
   setKelpEnabled(enabled) {
-    this.oceanLayer.kelpEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    this._oceanOptions.kelpEnabled = next;
+    if (this._oceanLayer || next) {
+      this.oceanLayer.kelpEnabled = next;
+    }
   }
 
   setJellyfishEnabled(enabled) {
-    this.oceanLayer.jellyfishEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    this._oceanOptions.jellyfishEnabled = next;
+    if (this._oceanLayer || next) {
+      this.oceanLayer.jellyfishEnabled = next;
+    }
   }
 
   setRainEnabled(enabled) {
@@ -526,12 +733,19 @@ export class PondEcosystem {
   }
 
   setLiliesEnabled(enabled) {
-    this.liliesEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    this.liliesEnabled = next;
+    if (!next && this._liliesLayer && this._liliesLayer.disposeCaches) {
+      this._liliesLayer.disposeCaches();
+    }
   }
 
   setFirefliesMode(mode) {
     if (mode === 'auto' || mode === 'on' || mode === 'off') {
       this.firefliesMode = mode;
+      if (mode === 'on' && this.fireflies.length === 0) {
+        this.initFireflies();
+      }
     }
   }
 
@@ -586,15 +800,17 @@ export class PondEcosystem {
   }
 
   spawnPlankton(x, y, vx = 0, vy = 0) {
+    if (!this.isPlanktonEnabled()) return;
     this.oceanLayer.spawnPlankton(x, y, vx, vy);
   }
 
   spawnBubble(x, y, surfaceY) {
+    if (!this.isPlanktonEnabled()) return;
     this.oceanLayer.spawnBubble(x, y, surfaceY);
   }
 
   getLilyCount() {
-    return this.liliesLayer.lilies.length;
+    return this.liliesEnabled ? this.liliesLayer.lilies.length : 0;
   }
 
   testCircleIntersectsLilies(cx, cy, radius, outIndices) {
@@ -603,44 +819,66 @@ export class PondEcosystem {
   }
 
   isOccludedInList(px, py, indices, count) {
-    return this.liliesLayer.isOccludedInList(px, py, indices, count);
+    if (!this._liliesLayer) return false;
+    return this._liliesLayer.isOccludedInList(px, py, indices, count);
   }
 
   getTheme() {
     if (this.biome === 'space') {
-      const pal = this.spaceLayer.getPaletteConfig();
-      return {
-        ...BIOME_SOLAR_THEMES.space.night,
-        causticKey: pal.gold,
-        causticAltKey: pal.amber,
-        ripplePrimaryKey: pal.gold,
-        rippleSecondaryKey: pal.amber,
-        trailKey: pal.amber,
-        pelletKey: pal.core
-      };
+      const palKey = this._spaceLayer ? this._spaceLayer.getPalette() : this._spacePalette;
+      return SPACE_PALETTE_THEMES[palKey] || SPACE_PALETTE_THEMES.gold;
     }
     const biomeThemes = BIOME_SOLAR_THEMES[this.biome] || BIOME_SOLAR_THEMES.pond;
     return biomeThemes[this.solarPhase] || biomeThemes.night;
   }
 
   resize(width, height) {
+    if (width === this.width && height === this.height) {
+      return;
+    }
     this.width = width;
     this.height = height;
-    this.initCaustics();
-    this.liliesLayer.resize(width, height);
-    this.weatherLayer.resize(width, height);
-    this.oceanLayer.resize(width, height);
-    this.spaceLayer.resize(width, height);
-    this.auroraLayer.resize(width, height);
-    this.waveLayer.resize(width, height);
-    this.bambooLayer.resize(width, height);
-    this.galaxyLayer.resize(width, height);
-    this.matrixLayer.resize(width, height);
-    if (this.rainEnabled && !this.isNonAquaticBiome()) {
-      this.weatherLayer.seedRain(true);
+
+    const nonAquatic = this.isNonAquaticBiome();
+    if (!nonAquatic) {
+      this.initCaustics();
+      if (this._liliesLayer) {
+        this._liliesLayer.resize(width, height);
+        this._dirtyLayers.lilies = false;
+      }
+      if (this._oceanLayer) {
+        this._oceanLayer.resize(width, height);
+        this._dirtyLayers.ocean = false;
+      }
+    } else {
+      if (this._liliesLayer) this._dirtyLayers.lilies = true;
+      if (this._oceanLayer) this._dirtyLayers.ocean = true;
     }
-    if (this.snowEnabled) {
-      this.weatherLayer.seedSnow(true);
+
+    this.weatherLayer.resize(width, height);
+
+    const lazyMap = [
+      ['space', this._spaceLayer],
+      ['aurora', this._auroraLayer],
+      ['wave', this._waveLayer],
+      ['bamboo', this._bambooLayer],
+      ['galaxy', this._galaxyLayer],
+      ['matrix', this._matrixLayer]
+    ];
+    for (let i = 0; i < lazyMap.length; i++) {
+      const [key, layer] = lazyMap[i];
+      if (!layer) continue;
+      if (this.biome === key) {
+        layer.resize(width, height);
+        this._dirtyLayers[key] = false;
+      } else {
+        this._dirtyLayers[key] = true;
+      }
+    }
+
+    if (!nonAquatic) {
+      if (this.rainEnabled) this.weatherLayer.seedRain(true);
+      if (this.snowEnabled) this.weatherLayer.seedSnow(true);
     }
     for (let i = 0; i < this.fireflies.length; i++) {
       const f = this.fireflies[i];
@@ -684,6 +922,7 @@ export class PondEcosystem {
 
   updateFireflies(dt) {
     if (!this.isFirefliesActive()) return;
+    if (this.fireflies.length === 0) this.initFireflies();
     const fireflyDamp = dampFactor(0.975, dt);
     for (let i = 0; i < this.fireflies.length; i++) {
       const f = this.fireflies[i];
@@ -691,10 +930,11 @@ export class PondEcosystem {
       f.vy += randRange(-44, 44) * dt;
       f.vx *= fireflyDamp;
       f.vy *= fireflyDamp;
-      const speed = Math.hypot(f.vx, f.vy);
-      if (speed > 26) {
-        f.vx = (f.vx / speed) * 26;
-        f.vy = (f.vy / speed) * 26;
+      const speedSq = f.vx * f.vx + f.vy * f.vy;
+      if (speedSq > 676) {
+        const inv = 26 / Math.sqrt(speedSq);
+        f.vx *= inv;
+        f.vy *= inv;
       }
       f.x += f.vx * dt;
       f.y += f.vy * dt;
@@ -726,45 +966,13 @@ export class PondEcosystem {
       }
     }
 
-    if (this.biome === 'space') {
-      this.spaceLayer.update(dt, this.time);
+    if (this.isNonAquaticBiome()) {
+      const layer = this._ensureNonAquaticLayer(this.biome);
+      if (layer) layer.update(dt, this.time);
       this.updateFireflies(dt);
-      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
-      return;
-    }
-
-    if (this.biome === 'aurora') {
-      this.auroraLayer.update(dt, this.time);
-      this.updateFireflies(dt);
-      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
-      return;
-    }
-
-    if (this.biome === 'wave') {
-      this.waveLayer.update(dt, this.time);
-      this.updateFireflies(dt);
-      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
-      return;
-    }
-
-    if (this.biome === 'bamboo') {
-      this.bambooLayer.update(dt, this.time);
-      this.updateFireflies(dt);
-      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
-      return;
-    }
-
-    if (this.biome === 'galaxy') {
-      this.galaxyLayer.update(dt, this.time);
-      this.updateFireflies(dt);
-      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
-      return;
-    }
-
-    if (this.biome === 'matrix') {
-      this.matrixLayer.update(dt, this.time);
-      this.updateFireflies(dt);
-      this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
+      if (this.weatherLayer.hasActiveWork()) {
+        this.weatherLayer.update(dt, this.time, false, ZERO_FLOW, false);
+      }
       return;
     }
 
@@ -784,49 +992,27 @@ export class PondEcosystem {
 
     this.updateFireflies(dt);
 
-    const boundFlow = (x, y, out) => this.oceanLayer.getFlowAt(x, y, this.time, out);
-    this.weatherLayer.update(dt, this.time, this.rainEnabled, boundFlow, this.snowEnabled);
-    this.oceanLayer.update(dt, this.time, this.obstacleRect, (x, y) => {
-      this.weatherLayer.spawnRainRipple(x, y);
-    });
+    if (this.rainEnabled || this.snowEnabled || this.weatherLayer.hasActiveWork()) {
+      this.weatherLayer.update(dt, this.time, this.rainEnabled, this._boundFlow, this.snowEnabled);
+    }
+    if (this._oceanLayer) {
+      this._oceanLayer.update(dt, this.time, this.obstacleRect, this._onBubblePop);
+    }
   }
 
-  renderSubaqueous(ctx, atlas, ecoActive = false) {
-    if (this.biome === 'space') {
-      this.spaceLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
-      ctx.globalAlpha = 1;
-      return;
-    }
-    if (this.biome === 'aurora') {
-      this.auroraLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
-      ctx.globalAlpha = 1;
-      return;
-    }
-    if (this.biome === 'wave') {
-      this.waveLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
-      ctx.globalAlpha = 1;
-      return;
-    }
-    if (this.biome === 'bamboo') {
-      this.bambooLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
-      ctx.globalAlpha = 1;
-      return;
-    }
-    if (this.biome === 'galaxy') {
-      this.galaxyLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
-      ctx.globalAlpha = 1;
-      return;
-    }
-    if (this.biome === 'matrix') {
-      this.matrixLayer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
+  renderSubaqueous(ctx, atlas, ecoActive = false, themeOverride = null) {
+    if (this.isNonAquaticBiome()) {
+      const layer = this._ensureNonAquaticLayer(this.biome);
+      if (layer) layer.render(ctx, atlas, this.time, this.solarPhase, ecoActive);
       ctx.globalAlpha = 1;
       return;
     }
 
-    const theme = this.getTheme();
+    const theme = themeOverride || this.getTheme();
+    const causticStep = ecoActive ? 2 : 1;
 
     if (this.solarPhase === 'day') {
-      for (let i = 0; i < this.causticPoints.length; i++) {
+      for (let i = 0; i < this.causticPoints.length; i += causticStep) {
         const c = this.causticPoints[i];
         const alpha = 0.09 + 0.09 * Math.sin(this.time * c.freq + c.phase);
         if (alpha <= 0.02) continue;
@@ -836,7 +1022,7 @@ export class PondEcosystem {
         atlas.drawGlyph(ctx, c.char, theme.causticKey, false, gx, gy);
       }
     } else if (this.solarPhase === 'sunset') {
-      for (let i = 0; i < this.causticPoints.length; i++) {
+      for (let i = 0; i < this.causticPoints.length; i += causticStep) {
         const c = this.causticPoints[i];
         const alpha = 0.07 + 0.07 * Math.sin(this.time * c.freq + c.phase);
         if (alpha <= 0.02) continue;
@@ -846,7 +1032,8 @@ export class PondEcosystem {
         atlas.drawGlyph(ctx, c.char, c.alt ? theme.causticAltKey : theme.causticKey, false, gx, gy);
       }
     } else {
-      for (let i = 0; i < this.causticPoints.length; i += 2) {
+      const nightStep = ecoActive ? 4 : 2;
+      for (let i = 0; i < this.causticPoints.length; i += nightStep) {
         const c = this.causticPoints[i];
         const alpha = 0.05 + 0.04 * Math.sin(this.time * c.freq + c.phase);
         const gx = (Math.floor(c.x / CELL_W) + 0.5) * CELL_W;
@@ -856,20 +1043,28 @@ export class PondEcosystem {
       }
     }
 
-    this.oceanLayer.renderSubaqueous(ctx, atlas, this.time, this.solarPhase);
+    if (this._oceanLayer) {
+      this._oceanLayer.renderSubaqueous(ctx, atlas, this.time, this.solarPhase, ecoActive);
+    }
     ctx.globalAlpha = 1;
   }
 
-  renderSurface(ctx, atlas) {
-    const theme = this.getTheme();
+  renderSurface(ctx, atlas, ecoActive = false, themeOverride = null) {
+    const theme = themeOverride || this.getTheme();
     if (this.isNonAquaticBiome()) {
-      this.weatherLayer.renderSurface(ctx, atlas, theme);
+      if (this.weatherLayer.hasActiveWork()) {
+        this.weatherLayer.renderSurface(ctx, atlas, theme, ecoActive);
+      }
       ctx.globalAlpha = 1;
       return;
     }
 
-    this.oceanLayer.renderSurface(ctx, atlas);
-    this.weatherLayer.renderSurface(ctx, atlas, theme);
+    if (this._oceanLayer) {
+      this._oceanLayer.renderSurface(ctx, atlas, ecoActive);
+    }
+    if (this.weatherLayer.hasActiveWork()) {
+      this.weatherLayer.renderSurface(ctx, atlas, theme, ecoActive);
+    }
 
     if (this.liliesEnabled) {
       this.liliesLayer.render(ctx, atlas, theme, this.solarPhase);
@@ -878,11 +1073,13 @@ export class PondEcosystem {
     ctx.globalAlpha = 1;
   }
 
-  renderAtmospheric(ctx, atlas) {
-    const theme = this.getTheme();
+  renderAtmospheric(ctx, atlas, ecoActive = false, themeOverride = null) {
+    const theme = themeOverride || this.getTheme();
 
     if (this.isFirefliesActive()) {
-      for (let i = 0; i < this.fireflies.length; i++) {
+      if (this.fireflies.length === 0) this.initFireflies();
+      const ffStep = ecoActive ? 2 : 1;
+      for (let i = 0; i < this.fireflies.length; i += ffStep) {
         const f = this.fireflies[i];
         const pulse = 0.5 + 0.5 * Math.sin(this.time * f.pulseSpeed + f.phase);
         const alpha = 0.28 + pulse * 0.72;
@@ -890,11 +1087,13 @@ export class PondEcosystem {
         const key = f.warm ? 'fireflyGold' : 'fireflyGreen';
 
         ctx.globalAlpha = alpha;
-        atlas.drawGlyph(ctx, char, key, true, f.x, f.y, 0.9 + pulse * 0.2);
+        atlas.drawGlyph(ctx, char, key, !ecoActive, f.x, f.y, 0.9 + pulse * 0.2);
       }
     }
 
-    this.weatherLayer.renderAtmospheric(ctx, atlas, theme);
+    if (this.weatherLayer.hasActiveWork()) {
+      this.weatherLayer.renderAtmospheric(ctx, atlas, theme, ecoActive);
+    }
     ctx.globalAlpha = 1;
   }
 }

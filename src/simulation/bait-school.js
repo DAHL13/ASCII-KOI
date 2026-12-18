@@ -226,7 +226,7 @@ export class BaitSchool {
           const cy = (r.top + r.bottom) * 0.5;
           const dx = b.x - cx;
           const dy = b.y - cy;
-          const d = Math.hypot(dx, dy) || 1;
+          const d = Math.sqrt(dx * dx + dy * dy) || 1;
           steerX += (dx / d) * 210;
           steerY += (dy / d) * 210;
         }
@@ -254,18 +254,36 @@ export class BaitSchool {
     }
   }
 
-  render(ctx, atlas) {
-    for (let i = 0; i < BAIT_POOL_SIZE; i++) {
+  render(ctx, atlas, ecoActive = false) {
+    const step = ecoActive ? 2 : 1;
+    // Two-pass alpha batching: 2 globalAlpha writes instead of 90
+    ctx.globalAlpha = 0.48;
+    for (let i = 0; i < BAIT_POOL_SIZE; i += step) {
       const b = this.items[i];
-      const headChar = b.vx >= 0 ? '>' : '<';
-      const colorKey = b.neon ? 'baitNeon' : 'baitSilver';
-      const tx = b.x - b.cosH * 6.5;
-      const ty = b.y - b.sinH * 6.5;
+      atlas.drawGlyph(
+        ctx,
+        '-',
+        b.neon ? 'baitNeon' : 'baitSilver',
+        false,
+        b.x - b.cosH * 6.5,
+        b.y - b.sinH * 6.5,
+        0.78
+      );
+    }
 
-      ctx.globalAlpha = 0.48;
-      atlas.drawGlyph(ctx, '-', colorKey, false, tx, ty, 0.78);
-      ctx.globalAlpha = 0.78;
-      atlas.drawGlyph(ctx, headChar, colorKey, b.neon, b.x, b.y, 0.82);
+    const allowGlow = !ecoActive;
+    ctx.globalAlpha = 0.78;
+    for (let i = 0; i < BAIT_POOL_SIZE; i += step) {
+      const b = this.items[i];
+      atlas.drawGlyph(
+        ctx,
+        b.vx >= 0 ? '>' : '<',
+        b.neon ? 'baitNeon' : 'baitSilver',
+        allowGlow && b.neon,
+        b.x,
+        b.y,
+        0.82
+      );
     }
     ctx.globalAlpha = 1;
   }

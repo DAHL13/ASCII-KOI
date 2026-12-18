@@ -16,9 +16,28 @@ export function createClockController(options) {
   let userName = '';
   let showDailyFocus = true;
   let lastClockKey = '';
+  let lastDateKey = '';
   let lastGreetingText = '';
+  let cachedLocale = '';
+  let cachedDateFormatter = null;
   let timerId = null;
   let saveDebounceId = null;
+
+  function formatDateLabel(now, locale) {
+    try {
+      if (locale !== cachedLocale || !cachedDateFormatter) {
+        cachedLocale = locale;
+        cachedDateFormatter = new Intl.DateTimeFormat(locale, {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long'
+        });
+      }
+      return cachedDateFormatter.format(now);
+    } catch (_) {
+      return '';
+    }
+  }
 
   function formatClockText(hours, mins) {
     if (clockFormat === '12h') {
@@ -54,14 +73,10 @@ export function createClockController(options) {
       greetingEl.textContent = nextGreeting;
     }
 
-    try {
-      dateLabelEl.textContent = now.toLocaleDateString(locale, {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long'
-      });
-    } catch (_) {
-      dateLabelEl.textContent = '';
+    const dateKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${locale}`;
+    if (force || dateKey !== lastDateKey) {
+      lastDateKey = dateKey;
+      dateLabelEl.textContent = formatDateLabel(now, locale);
     }
 
     if (onSolarAutoTick) {
@@ -69,14 +84,21 @@ export function createClockController(options) {
     }
   }
 
-  function startTimer() {
-    if (timerId !== null || document.hidden) return;
-    timerId = setInterval(() => update(false), 1000);
+  function scheduleNextMinuteTick() {
+    stopTimer();
+    if (document.hidden) return;
+    const now = new Date();
+    const delayMs = Math.max(250, (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 100);
+    timerId = setTimeout(() => {
+      timerId = null;
+      update(false);
+      scheduleNextMinuteTick();
+    }, delayMs);
   }
 
   function stopTimer() {
     if (timerId !== null) {
-      clearInterval(timerId);
+      clearTimeout(timerId);
       timerId = null;
     }
   }
@@ -86,7 +108,7 @@ export function createClockController(options) {
       stopTimer();
     } else {
       update(false);
-      startTimer();
+      scheduleNextMinuteTick();
     }
   }
 
@@ -124,7 +146,7 @@ export function createClockController(options) {
 
   document.addEventListener('visibilitychange', onVisibilityChange);
   update(true);
-  startTimer();
+  scheduleNextMinuteTick();
 
   return {
     applyPrefs(prefs) {
@@ -132,7 +154,7 @@ export function createClockController(options) {
       userName = typeof prefs.userName === 'string' ? prefs.userName.trim() : '';
       showDailyFocus = prefs.showDailyFocus !== undefined ? Boolean(prefs.showDailyFocus) : true;
       syncDailyFocusVisibility();
-      update(true);
+      update(false);
     },
     setDailyFocus,
     forceUpdate: () => update(true),

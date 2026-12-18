@@ -1,24 +1,24 @@
 @property --bg-base {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: #05080f;
 }
 
 @property --bg-radial-1 {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: rgba(18, 36, 62, 0.36);
 }
 
 @property --bg-radial-2 {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: rgba(9, 18, 32, 0.22);
 }
 
 @property --bg-radial-accent {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: rgba(56, 189, 248, 0.05);
 }
 
@@ -68,11 +68,7 @@
   --radius-lg: 18px;
   --radius-pill: 9999px;
 
-  /* --- Canvas Atmosphere Defaults --- */
-  --bg-base: #05080f;
-  --bg-radial-1: rgba(18, 36, 62, 0.36);
-  --bg-radial-2: rgba(9, 18, 32, 0.22);
-  --bg-radial-accent: rgba(56, 189, 248, 0.05);
+  /* --- Canvas Atmosphere Accent Default --- */
   --biome-accent: #2997ff;
 
   /* --- Apple macOS / visionOS Materials --- */
@@ -117,52 +113,78 @@
   --accent-ring: rgba(41, 151, 255, 0.28);
 }
 
+/* --- Scoped Non-Inherited Background Atmosphere on body (avoids subtree style recalc) --- */
+body {
+  --bg-base: #05080f;
+  --bg-radial-1: rgba(18, 36, 62, 0.36);
+  --bg-radial-2: rgba(9, 18, 32, 0.22);
+  --bg-radial-accent: rgba(56, 189, 248, 0.05);
+}
+
 /* Día (07:00 - 17:59): Azul petróleo profundo #081424 */
 html[data-solar="day"] {
+  --biome-accent: #67e8f9;
+}
+
+html[data-solar="day"] body {
   --bg-base: #081424;
   --bg-radial-1: rgba(24, 72, 108, 0.42);
   --bg-radial-2: rgba(12, 34, 58, 0.28);
   --bg-radial-accent: rgba(125, 211, 252, 0.11);
-  --biome-accent: #67e8f9;
 }
 
 /* Atardecer (18:00 - 20:29): Índigo oscuro con reflejos ámbar y magenta sutiles */
 html[data-solar="sunset"] {
+  --biome-accent: #fbbf24;
+}
+
+html[data-solar="sunset"] body {
   --bg-base: #0d0b1a;
   --bg-radial-1: rgba(74, 36, 72, 0.36);
   --bg-radial-2: rgba(34, 24, 58, 0.28);
   --bg-radial-accent: rgba(245, 158, 11, 0.12);
-  --biome-accent: #fbbf24;
 }
 
 /* Noche (20:30 - 06:59): Fondo abisal #05080f */
 html[data-solar="night"] {
+  --biome-accent: #bef264;
+}
+
+html[data-solar="night"] body {
   --bg-base: #05080f;
   --bg-radial-1: rgba(14, 28, 50, 0.34);
   --bg-radial-2: rgba(7, 14, 26, 0.24);
   --bg-radial-accent: rgba(163, 230, 53, 0.04);
-  --biome-accent: #bef264;
 }
 
 html[data-biome="ocean"] {
-  --bg-radial-1: rgba(12, 48, 72, 0.42);
-  --bg-radial-2: rgba(6, 24, 42, 0.28);
-  --bg-radial-accent: rgba(0, 245, 212, 0.08);
   --biome-accent: #2dd4bf;
 }
 
+html[data-biome="ocean"] body {
+  --bg-radial-1: rgba(12, 48, 72, 0.42);
+  --bg-radial-2: rgba(6, 24, 42, 0.28);
+  --bg-radial-accent: rgba(0, 245, 212, 0.08);
+}
+
 html[data-biome="reef"] {
-  --bg-radial-1: rgba(14, 72, 82, 0.42);
-  --bg-radial-2: rgba(48, 22, 54, 0.28);
-  --bg-radial-accent: rgba(251, 113, 133, 0.10);
   --biome-accent: #fb7185;
 }
 
+html[data-biome="reef"] body {
+  --bg-radial-1: rgba(14, 72, 82, 0.42);
+  --bg-radial-2: rgba(48, 22, 54, 0.28);
+  --bg-radial-accent: rgba(251, 113, 133, 0.10);
+}
+
 html[data-biome="winter"] {
+  --biome-accent: #bae6fd;
+}
+
+html[data-biome="winter"] body {
   --bg-radial-1: rgba(28, 56, 92, 0.42);
   --bg-radial-2: rgba(12, 24, 46, 0.3);
   --bg-radial-accent: rgba(186, 230, 253, 0.11);
-  --biome-accent: #bae6fd;
 }
 
 /* Espacio profundo (Agujero Negro ASCII) */
@@ -170,27 +192,39 @@ html[data-biome="space"],
 html[data-biome="space"][data-solar="day"],
 html[data-biome="space"][data-solar="sunset"],
 html[data-biome="space"][data-solar="night"] {
+  --biome-accent: #fbbf24;
+}
+
+html[data-biome="space"] body,
+html[data-biome="space"][data-solar="day"] body,
+html[data-biome="space"][data-solar="sunset"] body,
+html[data-biome="space"][data-solar="night"] body {
   --bg-base: #020205;
   --bg-radial-1: rgba(34, 18, 6, 0.24);
   --bg-radial-2: rgba(12, 7, 4, 0.14);
   --bg-radial-accent: rgba(251, 191, 36, 0.06);
-  --biome-accent: #fbbf24;
 }
 
 html[data-biome="space"][data-space-palette="quasar"] {
+  --biome-accent: #38bdf8;
+}
+
+html[data-biome="space"][data-space-palette="quasar"] body {
   --bg-base: #02040a;
   --bg-radial-1: rgba(14, 38, 76, 0.26);
   --bg-radial-2: rgba(7, 16, 36, 0.16);
   --bg-radial-accent: rgba(56, 189, 248, 0.08);
-  --biome-accent: #38bdf8;
 }
 
 html[data-biome="space"][data-space-palette="violet"] {
+  --biome-accent: #c084fc;
+}
+
+html[data-biome="space"][data-space-palette="violet"] body {
   --bg-base: #04020a;
   --bg-radial-1: rgba(52, 20, 88, 0.28);
   --bg-radial-2: rgba(20, 9, 40, 0.16);
   --bg-radial-accent: rgba(192, 132, 252, 0.08);
-  --biome-accent: #c084fc;
 }
 
 /* Aurora Boreal nocturna */
@@ -198,11 +232,17 @@ html[data-biome="aurora"],
 html[data-biome="aurora"][data-solar="day"],
 html[data-biome="aurora"][data-solar="sunset"],
 html[data-biome="aurora"][data-solar="night"] {
+  --biome-accent: #34d399;
+}
+
+html[data-biome="aurora"] body,
+html[data-biome="aurora"][data-solar="day"] body,
+html[data-biome="aurora"][data-solar="sunset"] body,
+html[data-biome="aurora"][data-solar="night"] body {
   --bg-base: #020712;
   --bg-radial-1: rgba(10, 44, 58, 0.34);
   --bg-radial-2: rgba(24, 16, 56, 0.24);
   --bg-radial-accent: rgba(52, 211, 153, 0.11);
-  --biome-accent: #34d399;
 }
 
 /* La Gran Ola de Kanagawa 3D (Ukiyo-e) */
@@ -210,11 +250,17 @@ html[data-biome="wave"],
 html[data-biome="wave"][data-solar="day"],
 html[data-biome="wave"][data-solar="sunset"],
 html[data-biome="wave"][data-solar="night"] {
+  --biome-accent: #38bdf8;
+}
+
+html[data-biome="wave"] body,
+html[data-biome="wave"][data-solar="day"] body,
+html[data-biome="wave"][data-solar="sunset"] body,
+html[data-biome="wave"][data-solar="night"] body {
   --bg-base: #06101f;
   --bg-radial-1: rgba(20, 52, 98, 0.34);
   --bg-radial-2: rgba(12, 27, 56, 0.24);
   --bg-radial-accent: rgba(232, 213, 181, 0.08);
-  --biome-accent: #38bdf8;
 }
 
 /* Bosque de Bambú bajo lluvia (Arashiyama) */
@@ -222,11 +268,17 @@ html[data-biome="bamboo"],
 html[data-biome="bamboo"][data-solar="day"],
 html[data-biome="bamboo"][data-solar="sunset"],
 html[data-biome="bamboo"][data-solar="night"] {
+  --biome-accent: #6ee7b7;
+}
+
+html[data-biome="bamboo"] body,
+html[data-biome="bamboo"][data-solar="day"] body,
+html[data-biome="bamboo"][data-solar="sunset"] body,
+html[data-biome="bamboo"][data-solar="night"] body {
   --bg-base: #030d0a;
   --bg-radial-1: rgba(14, 58, 42, 0.38);
   --bg-radial-2: rgba(7, 30, 22, 0.28);
   --bg-radial-accent: rgba(110, 231, 183, 0.10);
-  --biome-accent: #6ee7b7;
 }
 
 /* Galaxia Espiral / Nebulosa 3D */
@@ -234,11 +286,17 @@ html[data-biome="galaxy"],
 html[data-biome="galaxy"][data-solar="day"],
 html[data-biome="galaxy"][data-solar="sunset"],
 html[data-biome="galaxy"][data-solar="night"] {
+  --biome-accent: #e879f9;
+}
+
+html[data-biome="galaxy"] body,
+html[data-biome="galaxy"][data-solar="day"] body,
+html[data-biome="galaxy"][data-solar="sunset"] body,
+html[data-biome="galaxy"][data-solar="night"] body {
   --bg-base: #03020c;
   --bg-radial-1: rgba(46, 20, 88, 0.32);
   --bg-radial-2: rgba(14, 24, 58, 0.22);
   --bg-radial-accent: rgba(34, 211, 238, 0.09);
-  --biome-accent: #e879f9;
 }
 
 /* Lluvia Matrix / Tokio Neón */
@@ -246,9 +304,15 @@ html[data-biome="matrix"],
 html[data-biome="matrix"][data-solar="day"],
 html[data-biome="matrix"][data-solar="sunset"],
 html[data-biome="matrix"][data-solar="night"] {
+  --biome-accent: #4ade80;
+}
+
+html[data-biome="matrix"] body,
+html[data-biome="matrix"][data-solar="day"] body,
+html[data-biome="matrix"][data-solar="sunset"] body,
+html[data-biome="matrix"][data-solar="night"] body {
   --bg-base: #020806;
   --bg-radial-1: rgba(8, 42, 28, 0.34);
   --bg-radial-2: rgba(18, 10, 34, 0.24);
   --bg-radial-accent: rgba(74, 222, 128, 0.09);
-  --biome-accent: #4ade80;
 }

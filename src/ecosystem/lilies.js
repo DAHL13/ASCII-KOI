@@ -7,9 +7,10 @@ function resolveCircleRectObstacle(circle, rect, pad, restitution = 1.55) {
   const closestY = clamp(circle.y, rect.top - pad, rect.bottom + pad);
   const dx = circle.x - closestX;
   const dy = circle.y - closestY;
-  const dist = Math.hypot(dx, dy);
+  const distSq = dx * dx + dy * dy;
 
-  if (dist < circle.radius) {
+  if (distSq < circle.radius * circle.radius) {
+    const dist = Math.sqrt(distSq);
     const nx = dist > 0.001 ? dx / dist : 0;
     const ny = dist > 0.001 ? dy / dist : -1;
     const overlap = circle.radius - dist;
@@ -60,25 +61,38 @@ export class LilyPadLayer {
       const dir = randRange(0, Math.PI * 2);
       const angle = randRange(0, Math.PI * 2);
 
+      const notchHalfAngle = randRange(0.24, 0.34);
+      const occMaxR = radius * 1.02;
       this.lilies[i] = {
         x,
         y,
         vx: Math.cos(dir) * speed,
         vy: Math.sin(dir) * speed,
         radius,
+        occMaxRSq: occMaxR * occMaxR,
         angle,
         cosNegAngle: Math.cos(-angle),
         sinNegAngle: Math.sin(-angle),
         angVel: randRange(-0.07, 0.07),
-        notchHalfAngle: randRange(0.24, 0.34),
+        notchHalfAngle,
+        tanNotch: Math.tan(notchHalfAngle),
         hasFlower: i < 3 ? i % 2 === 0 : Math.random() < 0.45,
         flowerTone: Math.random() < 0.6 ? 'pink' : 'white',
         flowerOffsetAngle: randRange(0, Math.PI * 2),
         _cacheCanvas: null,
         _cachePhase: '',
         _cacheDpr: 0,
+        _cacheGlow: null,
         _cacheLogicalSize: 0
       };
+    }
+  }
+
+  disposeCaches() {
+    for (let i = 0; i < this.lilies.length; i++) {
+      const l = this.lilies[i];
+      l._cacheCanvas = null;
+      l._cacheDpr = 0;
     }
   }
 
@@ -125,15 +139,15 @@ export class LilyPadLayer {
       if (!l) continue;
       const dx = px - l.x;
       const dy = py - l.y;
-      const maxR = l.radius * 1.02;
-      if (dx * dx + dy * dy > maxR * maxR) continue;
+      const maxRSq = l.occMaxRSq !== undefined ? l.occMaxRSq : (l.radius * 1.02) * (l.radius * 1.02);
+      if (dx * dx + dy * dy > maxRSq) continue;
 
       const cos = l.cosNegAngle !== undefined ? l.cosNegAngle : Math.cos(-l.angle);
       const sin = l.sinNegAngle !== undefined ? l.sinNegAngle : Math.sin(-l.angle);
       const lx = dx * cos - dy * sin;
       const ly = dx * sin + dy * cos;
-      const theta = Math.atan2(ly, lx);
-      if (Math.abs(theta) < l.notchHalfAngle) {
+      const tanN = l.tanNotch !== undefined ? l.tanNotch : Math.tan(l.notchHalfAngle);
+      if (lx > 0 && Math.abs(ly) < lx * tanN) {
         continue;
       }
       return true;
@@ -151,11 +165,11 @@ export class LilyPadLayer {
       l.y += l.vy * dt;
       l.angle += l.angVel * dt;
 
-      const speed = Math.hypot(l.vx, l.vy);
-      if (speed > 13) {
+      const speedSq = l.vx * l.vx + l.vy * l.vy;
+      if (speedSq > 169) {
         l.vx *= lilyDamp;
         l.vy *= lilyDamp;
-      } else if (speed < 3.5) {
+      } else if (speedSq < 12.25) {
         l.vx += randRange(-1.5, 1.5) * dt;
         l.vy += randRange(-1.5, 1.5) * dt;
       }
@@ -234,11 +248,13 @@ export class LilyPadLayer {
 
   ensureCache(lily, atlas, theme, solarPhase, flowerGlow) {
     const style = atlas.glyphStyle || 'classic';
+    const glowKey = Boolean(atlas.glowEnabled && flowerGlow);
     if (
       lily._cacheCanvas &&
       lily._cachePhase === solarPhase &&
       lily._cacheDpr === atlas.dpr &&
-      lily._cacheGlyphStyle === style
+      lily._cacheGlyphStyle === style &&
+      lily._cacheGlow === glowKey
     ) {
       return lily._cacheCanvas;
     }
@@ -322,6 +338,7 @@ export class LilyPadLayer {
     lily._cachePhase = solarPhase;
     lily._cacheDpr = atlas.dpr;
     lily._cacheGlyphStyle = style;
+    lily._cacheGlow = glowKey;
     lily._cacheLogicalSize = logicalSize;
     return cache;
   }
@@ -330,16 +347,17 @@ export class LilyPadLayer {
     const padAlpha = solarPhase === 'night' ? 0.85 : 0.95;
     const flowerGlow = solarPhase === 'night';
 
+    ctx.globalAlpha = padAlpha;
     for (let i = 0; i < this.lilies.length; i++) {
       const lily = this.lilies[i];
       const cache = this.ensureCache(lily, atlas, theme, solarPhase, flowerGlow);
       const half = lily._cacheLogicalSize * 0.5;
       ctx.save();
-      ctx.globalAlpha = padAlpha;
       ctx.translate(lily.x, lily.y);
       ctx.rotate(lily.angle);
       ctx.drawImage(cache, -half, -half, lily._cacheLogicalSize, lily._cacheLogicalSize);
       ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 }

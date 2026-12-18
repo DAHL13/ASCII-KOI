@@ -29,7 +29,6 @@ import { createBiomePopoverController } from './ui/biome-popover.js';
 import { createFaunaPopoverController } from './ui/fauna-popover.js';
 import { createSettingsModalController } from './ui/settings-modal.js';
 import { createTopBarAutoDimController } from './ui/topbar-autodim.js';
-import { exportWallpaperPng } from './ui/wallpaper-export.js';
 import { createZenController } from './ui/zen-mode.js';
 
 const BIOME_CONFIG = {
@@ -205,7 +204,11 @@ export function initApp() {
   let settingsCtrl = null;
   let smartSearch = null;
 
-  const atlas = new GlyphAtlas(window.devicePixelRatio || 1, prefs.glyphStyle);
+  const atlas = new GlyphAtlas(
+    window.devicePixelRatio || 1,
+    prefs.glyphStyle,
+    prefs.biome === 'matrix' ? 16 : 8
+  );
 
   const ecosystem = new PondEcosystem(window.innerWidth, window.innerHeight, {
     timeMode: prefs.timeMode,
@@ -227,16 +230,26 @@ export function initApp() {
     return ecoActive ? `${base} · ${t('perfEcoTag')}` : base;
   }
 
+  function syncEcoAttribute(ecoActive) {
+    if (ecoActive) {
+      document.documentElement.setAttribute('data-eco', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-eco');
+    }
+  }
+
   const engine = new KoiPondEngine(canvas, atlas, ecosystem, {
     fishCount: prefs.fishCount,
     species: prefs.species,
     schoolEnabled: prefs.schoolEnabled,
     ecoMode: prefs.ecoMode,
+    onEcoChange: syncEcoAttribute,
     onMetrics: (fps, frameMs, ecoActive) => {
       if (!prefs.showPerf) return;
       perfText.textContent = formatPerfMetrics(fps, frameMs, ecoActive);
     }
   });
+  syncEcoAttribute(engine.isEcoActive());
 
   const ENV_CONFIG = {
     lilies: { prefKey: 'liliesEnabled', apply: (v) => ecosystem.setLiliesEnabled(v) },
@@ -456,14 +469,16 @@ export function initApp() {
     persistPrefs();
   }
 
-  function applyFishCount(value) {
+  function applyFishCount(value, persistNow = true) {
     const count = clampInt(value, 5, 25, DEFAULT_PREFS.fishCount);
     prefs.fishCount = count;
     if (!isInitializing) {
       engine.syncFishCount(count);
     }
     if (faunaCtrl) faunaCtrl.syncUI();
-    persistPrefs();
+    if (persistNow) {
+      persistPrefs();
+    }
   }
 
   function applyRain(enabled) {
@@ -609,6 +624,42 @@ export function initApp() {
     isZenMode: () => Boolean(prefs.zenMode)
   });
 
+  let topSitesFetched = false;
+  let topSitesPending = false;
+  let cachedTopSites = null;
+  const topSitesWaiters = [];
+
+  function fetchTopSitesShared(cb) {
+    if (topSitesFetched) {
+      cb(cachedTopSites);
+      return;
+    }
+    topSitesWaiters.push(cb);
+    if (topSitesPending) return;
+    if (typeof chrome !== 'undefined' && chrome.topSites && typeof chrome.topSites.get === 'function') {
+      topSitesPending = true;
+      try {
+        chrome.topSites.get((sites) => {
+          topSitesPending = false;
+          topSitesFetched = true;
+          cachedTopSites =
+            chrome.runtime && chrome.runtime.lastError ? null : Array.isArray(sites) ? sites : null;
+          while (topSitesWaiters.length > 0) {
+            topSitesWaiters.shift()(cachedTopSites);
+          }
+        });
+        return;
+      } catch (_) {
+        topSitesPending = false;
+      }
+    }
+    topSitesFetched = true;
+    cachedTopSites = null;
+    while (topSitesWaiters.length > 0) {
+      topSitesWaiters.shift()(null);
+    }
+  }
+
   const riverStones = new RiverStonesManager({
     dockEl: stonesDock,
     listEl: stonesList,
@@ -622,6 +673,7 @@ export function initApp() {
     cancelBtn: stoneCancelBtn,
     resetBtn: stoneResetBtn,
     engine,
+    fetchTopSites: fetchTopSitesShared,
     onLayoutChange: scheduleObstacleSync,
     onStonesChange: (stones) => {
       if (smartSearch) smartSearch.setStones(stones);
@@ -644,15 +696,11 @@ export function initApp() {
     onRemoveRecentSite: removeRecentSite
   });
 
-  if (typeof chrome !== 'undefined' && chrome.topSites && typeof chrome.topSites.get === 'function') {
-    try {
-      chrome.topSites.get((sites) => {
-        if (chrome.runtime && chrome.runtime.lastError) return;
-        if (!Array.isArray(sites)) return;
-        smartSearch.setTopSites(sites.slice(0, 20));
-      });
-    } catch (_) {}
-  }
+  fetchTopSitesShared((sites) => {
+    if (Array.isArray(sites)) {
+      smartSearch.setTopSites(sites.slice(0, 20));
+    }
+  });
 
   const initialBaseTitle = t((BIOME_CONFIG[prefs.biome] || BIOME_CONFIG.pond).titleKey);
   pomodoro = new PomodoroController({
@@ -732,12 +780,15 @@ export function initApp() {
     importInput: backupImportInput,
     backupStatusEl,
     getPrefs: () => prefs,
-    onPrefsPatch: (patch) => {
+    initialCustomBangs: customBangs,
+    onPrefsPatch: (patch, opts) => {
       prefs = normalizePrefs({ ...prefs, ...patch });
       atlas.setGlyphStyle(prefs.glyphStyle);
       engine.setEcoMode(prefs.ecoMode);
       clockCtrl.applyPrefs(prefs);
-      persistPrefs();
+      if (!opts || opts.persist !== false) {
+        persistPrefs();
+      }
       scheduleObstacleSync();
       if (prefs.showPerf) {
         const m = engine.getMetrics();
@@ -773,7 +824,9 @@ export function initApp() {
 
   const syncHandlers = {
     onPrefs: (syncedPrefs) => {
-      applyAllPrefsFromState(syncedPrefs);
+      const normalized = normalizePrefs(syncedPrefs);
+      if (JSON.stringify(normalized) === JSON.stringify(prefs)) return;
+      applyAllPrefsFromState(normalized);
       syncInertStates();
       scheduleObstacleSync();
     },
@@ -781,6 +834,7 @@ export function initApp() {
       riverStones.setStones(syncedStones);
     },
     onCustomBangs: (syncedBangs) => {
+      if (JSON.stringify(syncedBangs) === JSON.stringify(customBangs)) return;
       customBangs = syncedBangs;
       smartSearch.setCustomBangs(syncedBangs);
       settingsCtrl.setCustomBangs(syncedBangs);
@@ -789,6 +843,7 @@ export function initApp() {
       clockCtrl.setDailyFocus(syncedFocus);
     },
     onRecentSites: (recentSites) => {
+      if (JSON.stringify(recentSites) === JSON.stringify(smartSearch.recentSites)) return;
       smartSearch.setRecentSites(recentSites);
     }
   };
@@ -812,6 +867,7 @@ export function initApp() {
     if (wallpaperExportBusy) return;
     wallpaperExportBusy = true;
     try {
+      const { exportWallpaperPng } = await import('./ui/wallpaper-export.js');
       const res = await exportWallpaperPng({
         engine,
         atlas,
@@ -846,7 +902,7 @@ export function initApp() {
   const onPointerLeave = () => engine.onMouseLeave();
 
   canvas.addEventListener('click', onCanvasClick);
-  document.addEventListener('pointermove', onPointerMove);
+  document.addEventListener('pointermove', onPointerMove, { passive: true });
   document.addEventListener('pointerup', onPointerUp);
   document.addEventListener('pointercancel', onPointerLeave);
   document.addEventListener('pointerleave', onPointerLeave);
@@ -931,6 +987,7 @@ export function initApp() {
       faunaCtrl.destroy();
       if (biomeCtrl) biomeCtrl.destroy();
       if (topBarDimCtrl) topBarDimCtrl.destroy();
+      if (settingsCtrl && settingsCtrl.destroy) settingsCtrl.destroy();
       riverStones.destroy();
       pomodoro.destroy();
     }

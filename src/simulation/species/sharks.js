@@ -98,9 +98,10 @@ export class WhaleShark extends SharkCreature {
       maxTailT: 1.04,
       tailExtraProj: 1.3
     });
+    this.buildBodyRadiusLut((t) => this._evalBodyRadiusRaw(t), this.maxTailT, 128);
   }
 
-  bodyRadiusAt(t) {
+  _evalBodyRadiusRaw(t) {
     if (t < 0 || t > this.maxTailT) return 0;
     if (t < 0.08) {
       const s = t / 0.08;
@@ -115,6 +116,10 @@ export class WhaleShark extends SharkCreature {
       return this.maxRadius * lerp(1.0, 0.28, Math.pow(s, 1.12));
     }
     return this.sharkTailRadius(t);
+  }
+
+  bodyRadiusAt(t) {
+    return this.sampleBodyRadiusLut(t);
   }
 
   evaluateCell(bestT, bestSignedDist, px, py, time, out) {
@@ -217,9 +222,10 @@ export class HammerheadShark extends SharkCreature {
       maxTailT: 1.03,
       tailExtraProj: 1.3
     });
+    this.buildBodyRadiusLut((t) => this._evalBodyRadiusRaw(t), this.maxTailT, 128);
   }
 
-  bodyRadiusAt(t) {
+  _evalBodyRadiusRaw(t) {
     if (t < 0 || t > this.maxTailT) return 0;
     if (t < 0.14) {
       const s = clamp((t - 0.06) / 0.08, 0, 1);
@@ -234,6 +240,10 @@ export class HammerheadShark extends SharkCreature {
       return this.maxRadius * lerp(1.0, 0.28, Math.pow(s, 1.12));
     }
     return this.sharkTailRadius(t);
+  }
+
+  bodyRadiusAt(t) {
+    return this.sampleBodyRadiusLut(t);
   }
 
   evaluateCell(bestT, bestSignedDist, px, py, time, out) {

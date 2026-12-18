@@ -26,6 +26,32 @@ const ORGANIC_RADII = [
   '23px 25px 21px 24px / 25px 20px 24px 21px'
 ];
 
+function supportsNativeFavicon() {
+  if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent || '')) {
+    return false;
+  }
+  if (typeof chrome.runtime.getManifest === 'function') {
+    const manifest = chrome.runtime.getManifest();
+    if (manifest && Array.isArray(manifest.permissions) && !manifest.permissions.includes('favicon')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areStonesEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].id !== b[i].id || a[i].title !== b[i].title || a[i].url !== b[i].url) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export class RiverStonesManager {
   constructor(options) {
     this.dockEl = options.dockEl;
@@ -43,6 +69,7 @@ export class RiverStonesManager {
     this.onLayoutChange = options.onLayoutChange || (() => {});
     this.onModalToggle = options.onModalToggle || (() => {});
     this.onStonesChange = options.onStonesChange || (() => {});
+    this.fetchTopSites = options.fetchTopSites || null;
 
     this.stones = [];
     this.editMode = false;
@@ -187,7 +214,9 @@ export class RiverStonesManager {
       this.loadFromTopSitesOrDefaults();
       return;
     }
-    this.stones = nextStones.slice(0, MAX_STONES);
+    const sliced = nextStones.slice(0, MAX_STONES);
+    if (areStonesEqual(this.stones, sliced)) return;
+    this.stones = sliced;
     this.render();
   }
 
@@ -227,6 +256,41 @@ export class RiverStonesManager {
   }
 
   loadFromTopSitesOrDefaults() {
+    const applyTopSites = (sites) => {
+      const valid = Array.isArray(sites)
+        ? sites
+            .map((s) => {
+              const safeUrl = sanitizeHttpUrl(s && s.url);
+              return safeUrl ? { title: s && s.title, url: safeUrl } : null;
+            })
+            .filter(Boolean)
+            .slice(0, 6)
+        : [];
+
+      if (valid.length > 0) {
+        this.stones = valid.map((s, idx) => ({
+          id: 'top-' + idx,
+          title: shortenTitle(s.title, s.url),
+          url: s.url
+        }));
+      } else {
+        this.stones = getDefaultStones();
+      }
+      this.render();
+    };
+
+    if (typeof this.fetchTopSites === 'function') {
+      this.fetchTopSites((sites) => {
+        if (!Array.isArray(sites)) {
+          this.stones = getDefaultStones();
+          this.render();
+          return;
+        }
+        applyTopSites(sites);
+      });
+      return;
+    }
+
     if (typeof chrome !== 'undefined' && chrome.topSites && typeof chrome.topSites.get === 'function') {
       try {
         chrome.topSites.get((sites) => {
@@ -235,26 +299,7 @@ export class RiverStonesManager {
             this.render();
             return;
           }
-          const valid = Array.isArray(sites)
-            ? sites
-                .map((s) => {
-                  const safeUrl = sanitizeHttpUrl(s && s.url);
-                  return safeUrl ? { title: s && s.title, url: safeUrl } : null;
-                })
-                .filter(Boolean)
-                .slice(0, 6)
-            : [];
-
-          if (valid.length > 0) {
-            this.stones = valid.map((s, idx) => ({
-              id: 'top-' + idx,
-              title: shortenTitle(s.title, s.url),
-              url: s.url
-            }));
-          } else {
-            this.stones = getDefaultStones();
-          }
-          this.render();
+          applyTopSites(sites);
         });
         return;
       } catch (_) {
@@ -307,6 +352,8 @@ export class RiverStonesManager {
 
   render() {
     this.listEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    const useNativeFavicon = supportsNativeFavicon();
 
     this.stones.forEach((stone, index) => {
       const safeUrl = sanitizeHttpUrl(stone.url);
@@ -388,10 +435,7 @@ export class RiverStonesManager {
         iconBox.appendChild(fallback);
       };
 
-      const hasNativeFavicon =
-        typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getURL === 'function';
-
-      if (hasNativeFavicon) {
+      if (useNativeFavicon) {
         const img = document.createElement('img');
         img.className = 'stone-favicon';
         img.alt = '';
@@ -404,7 +448,7 @@ export class RiverStonesManager {
           if (img.naturalWidth === 0) showInitialFallback();
         });
 
-        img.src = chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(safeUrl) + '&size=64');
+        img.src = chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(safeUrl) + '&size=32');
         iconBox.appendChild(img);
       } else {
         showInitialFallback();
@@ -477,9 +521,10 @@ export class RiverStonesManager {
 
       wrapper.appendChild(link);
       wrapper.appendChild(actions);
-      this.listEl.appendChild(wrapper);
+      frag.appendChild(wrapper);
     });
 
+    this.listEl.appendChild(frag);
     this.addBtn.disabled = this.stones.length >= MAX_STONES;
     this.onStonesChange(this.stones.slice());
     requestAnimationFrame(() => this.onLayoutChange());

@@ -19,6 +19,10 @@ export class WeatherLayer {
     this.cherryShowerRemaining = 0;
     this.cherryEmitAccumulator = 0;
     this._flowVec = { vx: 0, vy: 0 };
+    this._hasActiveRain = false;
+    this._hasActiveRipples = false;
+    this._hasActivePetals = false;
+    this._hasActiveSnow = false;
 
     this.rainPool = new Array(RAIN_POOL_SIZE);
     for (let i = 0; i < RAIN_POOL_SIZE; i++) {
@@ -79,6 +83,16 @@ export class WeatherLayer {
     }
   }
 
+  hasActiveWork() {
+    return (
+      this._hasActiveRain ||
+      this._hasActiveRipples ||
+      this._hasActivePetals ||
+      this._hasActiveSnow ||
+      this.cherryShowerRemaining > 0
+    );
+  }
+
   resize(width, height) {
     this.width = width;
     this.height = height;
@@ -111,6 +125,7 @@ export class WeatherLayer {
         this.rainPool[i].active = false;
       }
     }
+    this._hasActiveRain = Boolean(enabled);
   }
 
   resetSnowFlake(flake, randomY) {
@@ -137,6 +152,7 @@ export class WeatherLayer {
         this.snowPool[i].active = false;
       }
     }
+    this._hasActiveSnow = Boolean(enabled);
   }
 
   spawnRainRipple(x, y) {
@@ -146,10 +162,12 @@ export class WeatherLayer {
     slot.y = y;
     slot.age = 0;
     slot.duration = randRange(0.55, 0.85);
+    this._hasActiveRipples = true;
   }
 
   triggerCherryBlossomShower(durationSeconds = 25) {
     this.cherryShowerRemaining = Math.max(this.cherryShowerRemaining, durationSeconds);
+    this._hasActivePetals = true;
     for (let i = 0; i < 16; i++) {
       this.spawnFallingPetal(true);
     }
@@ -160,6 +178,7 @@ export class WeatherLayer {
     if (!slot) return;
 
     slot.active = true;
+    this._hasActivePetals = true;
     slot.state = 0;
     slot.x = randRange(20, Math.max(40, this.width - 20));
     slot.y = staggerY ? randRange(-120, -10) : randRange(-36, -8);
@@ -177,6 +196,7 @@ export class WeatherLayer {
   }
 
   findNearestFloatingPetal(x, y, maxDist = 250) {
+    if (!this._hasActivePetals) return null;
     let best = null;
     let bestDistSq = maxDist * maxDist;
     const items = this.petalPool.items;
@@ -195,32 +215,45 @@ export class WeatherLayer {
   }
 
   update(dt, time, rainEnabled, getFlowAt, snowEnabled = false) {
-    for (let i = 0; i < RAIN_POOL_SIZE; i++) {
-      const d = this.rainPool[i];
-      if (!d.active) continue;
+    if (this._hasActiveRain || rainEnabled) {
+      let anyRain = false;
+      for (let i = 0; i < RAIN_POOL_SIZE; i++) {
+        const d = this.rainPool[i];
+        if (!d.active) continue;
 
-      d.x += d.vx * dt;
-      d.y += d.vy * dt;
-      if (d.y >= d.impactY) {
-        if (d.x >= 0 && d.x <= this.width) {
-          this.spawnRainRipple(d.x, d.impactY);
-        }
-        if (rainEnabled) {
-          this.resetRainDrop(d, false);
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        if (d.y >= d.impactY) {
+          if (d.x >= 0 && d.x <= this.width) {
+            this.spawnRainRipple(d.x, d.impactY);
+          }
+          if (rainEnabled) {
+            this.resetRainDrop(d, false);
+            anyRain = true;
+          } else {
+            d.active = false;
+          }
         } else {
-          d.active = false;
+          anyRain = true;
         }
       }
+      this._hasActiveRain = anyRain;
     }
 
-    const ripples = this.rainRipplePool.items;
-    for (let i = 0; i < RAIN_RIPPLE_POOL_SIZE; i++) {
-      const r = ripples[i];
-      if (!r.active) continue;
-      r.age += dt;
-      if (r.age >= r.duration) {
-        r.active = false;
+    if (this._hasActiveRipples) {
+      let anyRipples = false;
+      const ripples = this.rainRipplePool.items;
+      for (let i = 0; i < RAIN_RIPPLE_POOL_SIZE; i++) {
+        const r = ripples[i];
+        if (!r.active) continue;
+        r.age += dt;
+        if (r.age >= r.duration) {
+          r.active = false;
+        } else {
+          anyRipples = true;
+        }
       }
+      this._hasActiveRipples = anyRipples;
     }
 
     if (this.cherryShowerRemaining > 0) {
@@ -232,124 +265,187 @@ export class WeatherLayer {
       }
     }
 
-    const petalDamp = dampFactor(0.992, dt);
-    const petals = this.petalPool.items;
-    for (let i = 0; i < PETAL_POOL_SIZE; i++) {
-      const p = petals[i];
-      if (!p.active) continue;
+    if (this._hasActivePetals) {
+      let anyPetals = this.cherryShowerRemaining > 0;
+      const petalDamp = dampFactor(0.992, dt);
+      const petals = this.petalPool.items;
+      for (let i = 0; i < PETAL_POOL_SIZE; i++) {
+        const p = petals[i];
+        if (!p.active) continue;
 
-      p.age += dt;
-      if (p.state === 0) {
-        p.x += (p.vx + Math.sin(time * p.swayFreq + p.swayPhase) * p.swayAmp) * dt;
-        p.y += p.vy * dt;
+        p.age += dt;
+        if (p.state === 0) {
+          p.x += (p.vx + Math.sin(time * p.swayFreq + p.swayPhase) * p.swayAmp) * dt;
+          p.y += p.vy * dt;
 
-        if (p.x < -20) p.x += this.width + 40;
-        if (p.x > this.width + 20) p.x -= this.width + 40;
+          if (p.x < -20) p.x += this.width + 40;
+          if (p.x > this.width + 20) p.x -= this.width + 40;
 
-        if (p.y >= p.targetY) {
-          p.y = p.targetY;
-          p.state = 1;
-          p.age = 0;
-          p.vx = randRange(-7, 7);
-          p.vy = randRange(-4, 4);
-          this.spawnRainRipple(p.x, p.y);
-          if (this.onPetalLand) {
-            this.onPetalLand(p.x, p.y);
+          if (p.y >= p.targetY) {
+            p.y = p.targetY;
+            p.state = 1;
+            p.age = 0;
+            p.vx = randRange(-7, 7);
+            p.vy = randRange(-4, 4);
+            this.spawnRainRipple(p.x, p.y);
+            if (this.onPetalLand) {
+              this.onPetalLand(p.x, p.y);
+            }
+          }
+          anyPetals = true;
+        } else {
+          getFlowAt(p.x, p.y, this._flowVec);
+          p.x += (p.vx + this._flowVec.vx * 0.28 + Math.sin(time * 0.8 + p.swayPhase) * 2.5) * dt;
+          p.y += (p.vy + this._flowVec.vy * 0.28) * dt;
+          p.vx *= petalDamp;
+          p.vy *= petalDamp;
+
+          if (p.age >= p.floatLife) {
+            p.active = false;
+          } else {
+            anyPetals = true;
           }
         }
-      } else {
-        getFlowAt(p.x, p.y, this._flowVec);
-        p.x += (p.vx + this._flowVec.vx * 0.28 + Math.sin(time * 0.8 + p.swayPhase) * 2.5) * dt;
-        p.y += (p.vy + this._flowVec.vy * 0.28) * dt;
-        p.vx *= petalDamp;
-        p.vy *= petalDamp;
-
-        if (p.age >= p.floatLife) {
-          p.active = false;
-        }
       }
+      this._hasActivePetals = anyPetals;
     }
 
-    for (let i = 0; i < SNOW_POOL_SIZE; i++) {
-      const f = this.snowPool[i];
-      if (!f.active) continue;
-      f.x += (f.vx + Math.sin(time * f.swayFreq + f.swayPhase) * f.swayAmp) * dt;
-      f.y += f.vy * dt;
-      if (f.x < -20) f.x += this.width + 40;
-      if (f.x > this.width + 20) f.x -= this.width + 40;
-      if (f.y >= f.impactY) {
-        if (Math.random() < 0.22 && f.x >= 0 && f.x <= this.width) {
-          this.spawnRainRipple(f.x, f.impactY);
-        }
-        if (snowEnabled) {
-          this.resetSnowFlake(f, false);
+    if (this._hasActiveSnow || snowEnabled) {
+      let anySnow = false;
+      for (let i = 0; i < SNOW_POOL_SIZE; i++) {
+        const f = this.snowPool[i];
+        if (!f.active) continue;
+        f.x += (f.vx + Math.sin(time * f.swayFreq + f.swayPhase) * f.swayAmp) * dt;
+        f.y += f.vy * dt;
+        if (f.x < -20) f.x += this.width + 40;
+        if (f.x > this.width + 20) f.x -= this.width + 40;
+        if (f.y >= f.impactY) {
+          if (Math.random() < 0.22 && f.x >= 0 && f.x <= this.width) {
+            this.spawnRainRipple(f.x, f.impactY);
+          }
+          if (snowEnabled) {
+            this.resetSnowFlake(f, false);
+            anySnow = true;
+          } else {
+            f.active = false;
+          }
         } else {
-          f.active = false;
+          anySnow = true;
+        }
+      }
+      this._hasActiveSnow = anySnow;
+    }
+  }
+
+  renderSurface(ctx, atlas, theme, ecoActive = false) {
+    if (this._hasActiveRipples) {
+      const ripples = this.rainRipplePool.items;
+      const step = ecoActive ? 2 : 1;
+      let lastAlpha = -1;
+      for (let i = 0; i < RAIN_RIPPLE_POOL_SIZE; i += step) {
+        const r = ripples[i];
+        if (!r.active) continue;
+
+        const progress = r.age / r.duration;
+        const alpha = (1 - progress) * 0.55;
+        if (alpha <= 0.02) continue;
+
+        const halfSpread = 5 + progress * 22;
+        const gx = (Math.floor(r.x / CELL_W) + 0.5) * CELL_W;
+        const gy = (Math.floor(r.y / CELL_H) + 0.5) * CELL_H;
+
+        if (Math.abs(alpha - lastAlpha) > 0.04) {
+          ctx.globalAlpha = alpha;
+          lastAlpha = alpha;
+        }
+        atlas.drawGlyph(ctx, '(', theme.ripplePrimaryKey, false, gx - halfSpread, gy);
+        atlas.drawGlyph(ctx, ')', theme.ripplePrimaryKey, false, gx + halfSpread, gy);
+
+        if (progress < 0.25) {
+          const a2 = alpha * 0.9;
+          if (Math.abs(a2 - lastAlpha) > 0.04) {
+            ctx.globalAlpha = a2;
+            lastAlpha = a2;
+          }
+          atlas.drawGlyph(ctx, '·', theme.rippleSecondaryKey, false, gx, gy);
+        } else if (progress > 0.35 && progress < 0.85) {
+          const a2 = alpha * 0.45;
+          ctx.globalAlpha = a2;
+          lastAlpha = a2;
+          atlas.drawGlyph(ctx, '~', theme.rippleSecondaryKey, false, gx, gy + CELL_H * 0.55);
         }
       }
     }
+
+    if (this._hasActivePetals) {
+      const petals = this.petalPool.items;
+      let lastAlpha = -1;
+      for (let i = 0; i < PETAL_POOL_SIZE; i++) {
+        const p = petals[i];
+        if (!p.active || p.state !== 1) continue;
+        const fadeOut = p.age > p.floatLife - 3 ? Math.max(0, (p.floatLife - p.age) / 3) : 1;
+        if (fadeOut <= 0.02) continue;
+        const a = 0.88 * fadeOut;
+        if (Math.abs(a - lastAlpha) > 0.03) {
+          ctx.globalAlpha = a;
+          lastAlpha = a;
+        }
+        atlas.drawGlyph(ctx, p.char, p.colorKey, !ecoActive, p.x, p.y, p.scale);
+      }
+    }
   }
 
-  renderSurface(ctx, atlas, theme) {
-    const ripples = this.rainRipplePool.items;
-    for (let i = 0; i < RAIN_RIPPLE_POOL_SIZE; i++) {
-      const r = ripples[i];
-      if (!r.active) continue;
-
-      const progress = r.age / r.duration;
-      const alpha = (1 - progress) * 0.55;
-      if (alpha <= 0.02) continue;
-
-      const halfSpread = 5 + progress * 22;
-      const gx = (Math.floor(r.x / CELL_W) + 0.5) * CELL_W;
-      const gy = (Math.floor(r.y / CELL_H) + 0.5) * CELL_H;
-
-      ctx.globalAlpha = alpha;
-      atlas.drawGlyph(ctx, '(', theme.ripplePrimaryKey, false, gx - halfSpread, gy);
-      atlas.drawGlyph(ctx, ')', theme.ripplePrimaryKey, false, gx + halfSpread, gy);
-
-      if (progress < 0.25) {
-        ctx.globalAlpha = alpha * 0.9;
-        atlas.drawGlyph(ctx, '·', theme.rippleSecondaryKey, false, gx, gy);
-      } else if (progress > 0.35 && progress < 0.85) {
-        ctx.globalAlpha = alpha * 0.45;
-        atlas.drawGlyph(ctx, '~', theme.rippleSecondaryKey, false, gx, gy + CELL_H * 0.55);
+  renderAtmospheric(ctx, atlas, theme, ecoActive = false) {
+    if (this._hasActiveRain) {
+      // 3-tier alpha bucketing reduces globalAlpha writes from ~106/frame to 3
+      const step = ecoActive ? 2 : 1;
+      for (let tier = 0; tier < 3; tier++) {
+        const minA = tier === 0 ? 0 : tier === 1 ? 0.34 : 0.45;
+        const maxA = tier === 0 ? 0.34 : tier === 1 ? 0.45 : 1.0;
+        let alphaSet = false;
+        for (let i = 0; i < RAIN_POOL_SIZE; i += step) {
+          const d = this.rainPool[i];
+          if (!d.active || d.alpha < minA || d.alpha >= maxA) continue;
+          if (!alphaSet) {
+            ctx.globalAlpha = tier === 0 ? 0.29 : tier === 1 ? 0.40 : 0.51;
+            alphaSet = true;
+          }
+          atlas.drawGlyph(ctx, d.char, theme.rainKey, false, d.x, d.y);
+        }
       }
     }
 
-    const petals = this.petalPool.items;
-    for (let i = 0; i < PETAL_POOL_SIZE; i++) {
-      const p = petals[i];
-      if (!p.active || p.state !== 1) continue;
-      const fadeOut = p.age > p.floatLife - 3 ? Math.max(0, (p.floatLife - p.age) / 3) : 1;
-      if (fadeOut <= 0.02) continue;
-      ctx.globalAlpha = 0.88 * fadeOut;
-      atlas.drawGlyph(ctx, p.char, p.colorKey, true, p.x, p.y, p.scale);
-    }
-  }
-
-  renderAtmospheric(ctx, atlas, theme) {
-    for (let i = 0; i < RAIN_POOL_SIZE; i++) {
-      const d = this.rainPool[i];
-      if (!d.active) continue;
-      ctx.globalAlpha = d.alpha;
-      atlas.drawGlyph(ctx, d.char, theme.rainKey, false, d.x, d.y);
+    if (this._hasActivePetals) {
+      const petals = this.petalPool.items;
+      let lastAlpha = -1;
+      for (let i = 0; i < PETAL_POOL_SIZE; i++) {
+        const p = petals[i];
+        if (!p.active || p.state !== 0) continue;
+        const a = 0.92 * Math.min(1, p.age * 2.5);
+        if (Math.abs(a - lastAlpha) > 0.03) {
+          ctx.globalAlpha = a;
+          lastAlpha = a;
+        }
+        atlas.drawGlyph(ctx, p.char, p.colorKey, !ecoActive, p.x, p.y, p.scale);
+      }
     }
 
-    const petals = this.petalPool.items;
-    for (let i = 0; i < PETAL_POOL_SIZE; i++) {
-      const p = petals[i];
-      if (!p.active || p.state !== 0) continue;
-      const entryFade = Math.min(1, p.age * 2.5);
-      ctx.globalAlpha = 0.92 * entryFade;
-      atlas.drawGlyph(ctx, p.char, p.colorKey, true, p.x, p.y, p.scale);
-    }
-
-    for (let i = 0; i < SNOW_POOL_SIZE; i++) {
-      const f = this.snowPool[i];
-      if (!f.active) continue;
-      ctx.globalAlpha = f.alpha;
-      atlas.drawGlyph(ctx, f.char, f.colorKey, f.char === '❄', f.x, f.y);
+    if (this._hasActiveSnow) {
+      const step = ecoActive ? 2 : 1;
+      for (let tier = 0; tier < 3; tier++) {
+        const minA = tier === 0 ? 0 : tier === 1 ? 0.52 : 0.69;
+        const maxA = tier === 0 ? 0.52 : tier === 1 ? 0.69 : 1.0;
+        let alphaSet = false;
+        for (let i = 0; i < SNOW_POOL_SIZE; i += step) {
+          const f = this.snowPool[i];
+          if (!f.active || f.alpha < minA || f.alpha >= maxA) continue;
+          if (!alphaSet) {
+            ctx.globalAlpha = tier === 0 ? 0.43 : tier === 1 ? 0.60 : 0.77;
+            alphaSet = true;
+          }
+          atlas.drawGlyph(ctx, f.char, f.colorKey, !ecoActive && f.char === '❄', f.x, f.y);
+        }
+      }
     }
   }
 }

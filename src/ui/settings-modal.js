@@ -29,14 +29,26 @@ export function createSettingsModalController(options) {
     importInput,
     backupStatusEl,
     getPrefs,
+    initialCustomBangs,
     onPrefsPatch,
     onCustomBangsChange,
     onImportedConfig,
     onModalToggle
   } = options;
 
-  let customBangs = loadCustomBangs();
+  let customBangs = Array.isArray(initialCustomBangs) ? initialCustomBangs.slice() : loadCustomBangs();
   let lastTriggerEl = null;
+  let usernameSaveTimer = null;
+
+  function flushUsernameSave() {
+    if (usernameSaveTimer !== null) {
+      clearTimeout(usernameSaveTimer);
+      usernameSaveTimer = null;
+      if (usernameInput) {
+        onPrefsPatch({ userName: usernameInput.value.trim().slice(0, 32) }, { persist: true });
+      }
+    }
+  }
 
   function renderCustomBangs() {
     bangListEl.innerHTML = '';
@@ -120,6 +132,7 @@ export function createSettingsModalController(options) {
 
   function closeModal() {
     if (modalEl.hidden) return;
+    flushUsernameSave();
     modalEl.hidden = true;
     onModalToggle(false);
     if (lastTriggerEl && lastTriggerEl.isConnected) {
@@ -176,8 +189,16 @@ export function createSettingsModalController(options) {
 
   if (usernameInput) {
     usernameInput.addEventListener('input', () => {
-      onPrefsPatch({ userName: usernameInput.value.trim().slice(0, 32) });
+      const cleaned = usernameInput.value.trim().slice(0, 32);
+      onPrefsPatch({ userName: cleaned }, { persist: false });
+      clearTimeout(usernameSaveTimer);
+      usernameSaveTimer = setTimeout(() => {
+        usernameSaveTimer = null;
+        onPrefsPatch({ userName: usernameInput.value.trim().slice(0, 32) }, { persist: true });
+      }, 300);
     });
+    usernameInput.addEventListener('change', flushUsernameSave);
+    usernameInput.addEventListener('blur', flushUsernameSave);
   }
 
   clockFormatButtons.forEach((btn) => {
@@ -286,6 +307,9 @@ export function createSettingsModalController(options) {
       renderCustomBangs();
     },
     getCustomBangs: () => customBangs,
-    handleImportJsonText
+    handleImportJsonText,
+    destroy() {
+      flushUsernameSave();
+    }
   };
 }

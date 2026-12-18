@@ -167,21 +167,53 @@ const PLANET_SPECS = [
   }
 ];
 
+const SPACE_LUT_SIZE = 256;
+const DISK_OUTER_LUT = new Float32Array(SPACE_LUT_SIZE + 1);
+const AURA_LUT = new Float32Array(SPACE_LUT_SIZE + 1);
+const PLANET_DIFFUSE_LUT = new Float32Array(SPACE_LUT_SIZE + 1);
+for (let i = 0; i <= SPACE_LUT_SIZE; i++) {
+  const u = i / SPACE_LUT_SIZE;
+  const rDisk = u * 6.2;
+  const tSmooth = clamp((rDisk - 6.2) / (2.8 - 6.2), 0, 1);
+  DISK_OUTER_LUT[i] =
+    Math.exp(-Math.pow(Math.max(0, rDisk - 1.15) / 2.55, 1.48)) * (tSmooth * tSmooth * (3 - 2 * tSmooth));
+  const rAura = u * 6.5;
+  AURA_LUT[i] = Math.exp(-Math.pow(Math.max(0, rAura - 1.02) / 1.75, 1.42)) * 0.40;
+  PLANET_DIFFUSE_LUT[i] = Math.pow(u, 0.78);
+}
+const INV_DISK_LUT = SPACE_LUT_SIZE / 6.2;
+const INV_AURA_LUT = SPACE_LUT_SIZE / 6.5;
+const INV_103_SQ = 1 / (1.03 * 1.03);
+const INV_093_SQ = 1 / (0.93 * 0.93);
+const INV_118_SQ = 1 / (1.18 * 1.18);
+const INV_115_SQ = 1 / (1.15 * 1.15);
+const INV_106_SQ = 1 / (1.06 * 1.06);
+const INV_104_SQ = 1 / (1.04 * 1.04);
+const INV_140_SQ = 1 / (1.4 * 1.4);
+
+function cmpProjectedPlanets(a, b) {
+  return b.zCam - a.zCam;
+}
+
+function fastTanh(z) {
+  if (z >= 3) return 1;
+  if (z <= -3) return -1;
+  const z2 = z * z;
+  return (z * (27 + z2)) / (27 + 9 * z2);
+}
+
 function smoothstep(edge0, edge1, x) {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }
 
 function getTangentCharIndex(ux, vy) {
-  const ang = Math.atan2(vy, ux);
-  const tx = -Math.sin(ang);
-  const ty = Math.cos(ang);
-  const absX = Math.abs(tx);
-  const absY = Math.abs(ty);
+  // Tangent vector is (-vy, ux); zero trig required
+  const absX = Math.abs(vy);
+  const absY = Math.abs(ux);
   if (absY < absX * 0.42) return 0; // '-'
   if (absX < absY * 0.42) return 3; // '|'
-  if (tx * ty >= 0) return 4; // '\\'
-  return 2; // '/'
+  return -vy * ux >= 0 ? 4 : 2; // '\' or '/'
 }
 
 export class SpaceLayer {
@@ -233,6 +265,10 @@ export class SpaceLayer {
       azimuth: 0,
       elev: 0.06,
       roll: 0.20,
+      cosE: 1,
+      sinE: 0,
+      cosR: 1,
+      sinR: 0,
       dist: CAM_DIST * 1.04,
       cx: 0,
       cy: 0,
@@ -247,6 +283,12 @@ export class SpaceLayer {
       upY: 1,
       upZ: 0
     };
+    this._holeGradCtx = null;
+    this._holeGrad = null;
+    this._atlasIdxRef = null;
+    this._cFill = null;
+    this._cTangent = null;
+    this._palIdxCache = null;
 
     this.stardustPool = new ObjectPool(STARDUST_POOL_SIZE, () => ({
       active: false,
@@ -338,7 +380,11 @@ export class SpaceLayer {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.buildBlackHoleGrid();
-    this.initStars();
+  }
+
+  disposeCaches() {
+    this._holeGradCtx = null;
+    this._holeGrad = null;
   }
 
   updateCamera(time) {
@@ -376,6 +422,10 @@ export class SpaceLayer {
     cam.azimuth = azimuth;
     cam.elev = elev;
     cam.roll = roll;
+    cam.cosE = cosE;
+    cam.sinE = sinE;
+    cam.cosR = cosR;
+    cam.sinR = sinR;
     cam.dist = dist;
     cam.cx = dist * cosE * sinA;
     cam.cy = dist * sinE;
@@ -403,7 +453,7 @@ export class SpaceLayer {
     this.focal = r0 * CAM_DIST;
 
     const areaRatio = (w * h) / (1280 * 800);
-    const cellScale = clamp(Math.sqrt(Math.max(0.45, areaRatio)), 0.94, 1.8);
+    const cellScale = clamp(Math.sqrt(Math.max(0.45, areaRatio)), 0.94, 2.25);
     const stepX = (CELL_W * cellScale) / BLACK_HOLE_RES;
     const stepY = (CELL_H * cellScale) / BLACK_HOLE_RES;
     this.glyphScale = (0.94 * Math.pow(cellScale, 0.72)) / 1.44;
@@ -414,50 +464,63 @@ export class SpaceLayer {
     this.maxReachY = Math.max(1, maxReachY);
     const halfCols = Math.ceil(maxReachX / stepX);
     const halfRows = Math.ceil(maxReachY / stepY);
+    const invReachX = 1 / this.maxReachX;
+    const invReachY = 1 / this.maxReachY;
 
-    const xArr = [];
-    const yArr = [];
-    const dxArr = [];
-    const dyArr = [];
-    const hashArr = [];
-    const oddArr = [];
-    const edgeFadeArr = [];
+    let total = 0;
+    for (let row = -halfRows; row <= halfRows; row++) {
+      const py = this.centerY + row * stepY;
+      if (py < -stepY || py > h + stepY) continue;
+      const dyNorm = (py - this.centerY) * invReachY;
+      const dyNormSq = dyNorm * dyNorm;
+      for (let col = -halfCols; col <= halfCols; col++) {
+        const px = this.centerX + col * stepX;
+        if (px < -stepX || px > w + stepX) continue;
+        const dxNorm = (px - this.centerX) * invReachX;
+        const normEll = dxNorm * dxNorm + dyNormSq;
+        if (normEll > 1.04) continue;
+        if (smoothstep(1.02, 0.70, Math.sqrt(normEll)) <= 0.005) continue;
+        total++;
+      }
+    }
 
+    this.cellCount = total;
+    this.candX = new Float32Array(total);
+    this.candY = new Float32Array(total);
+    this.candDx = new Float32Array(total);
+    this.candDy = new Float32Array(total);
+    this.candHash = new Uint8Array(total);
+    this.candOdd = new Uint8Array(total);
+    this.candEdgeFade = new Float32Array(total);
+
+    let idx = 0;
     for (let row = -halfRows; row <= halfRows; row++) {
       const py = this.centerY + row * stepY;
       if (py < -stepY || py > h + stepY) continue;
       const dy = py - this.centerY;
+      const dyNorm = dy * invReachY;
+      const dyNormSq = dyNorm * dyNorm;
 
       for (let col = -halfCols; col <= halfCols; col++) {
         const px = this.centerX + col * stepX;
         if (px < -stepX || px > w + stepX) continue;
         const dx = px - this.centerX;
-
-        const normEll = (dx / maxReachX) * (dx / maxReachX) + (dy / maxReachY) * (dy / maxReachY);
+        const dxNorm = dx * invReachX;
+        const normEll = dxNorm * dxNorm + dyNormSq;
         if (normEll > 1.04) continue;
-
         const edgeFade = smoothstep(1.02, 0.70, Math.sqrt(normEll));
         if (edgeFade <= 0.005) continue;
 
-        const hash = Math.abs((col * 73856093) ^ (row * 19349663)) % 12;
-        xArr.push(px);
-        yArr.push(py);
-        dxArr.push(dx);
-        dyArr.push(dy);
-        hashArr.push(hash);
-        oddArr.push((col + row) & 1);
-        edgeFadeArr.push(edgeFade);
+        this.candX[idx] = px;
+        this.candY[idx] = py;
+        this.candDx[idx] = dx;
+        this.candDy[idx] = dy;
+        this.candHash[idx] = Math.abs((col * 73856093) ^ (row * 19349663)) % 12;
+        this.candOdd[idx] = (col + row) & 1;
+        this.candEdgeFade[idx] = edgeFade;
+        idx++;
       }
     }
-
-    this.cellCount = xArr.length;
-    this.candX = Float32Array.from(xArr);
-    this.candY = Float32Array.from(yArr);
-    this.candDx = Float32Array.from(dxArr);
-    this.candDy = Float32Array.from(dyArr);
-    this.candHash = Uint8Array.from(hashArr);
-    this.candOdd = Uint8Array.from(oddArr);
-    this.candEdgeFade = Float32Array.from(edgeFadeArr);
   }
 
   initStars() {
@@ -669,9 +732,9 @@ export class SpaceLayer {
     }
 
     const cam = this.camera;
-    const cosR = Math.cos(cam.roll);
-    const sinR = Math.sin(cam.roll);
-    const flatRatio = Math.max(0.24, Math.abs(Math.sin(cam.elev)) * 1.15 + 0.16);
+    const cosR = cam.cosR;
+    const sinR = cam.sinR;
+    const flatRatio = Math.max(0.24, Math.abs(cam.sinE) * 1.15 + 0.16);
     const dust = this.stardustPool.items;
     const absorbR = this.r0 * 0.9;
     for (let i = 0; i < STARDUST_POOL_SIZE; i++) {
@@ -754,7 +817,26 @@ export class SpaceLayer {
       item.lz = -(lwx * cam.fwdX + lwy * cam.fwdY + lwz * cam.fwdZ);
     }
 
-    list.sort((a, b) => b.zCam - a.zCam);
+    list.sort(cmpProjectedPlanets);
+  }
+
+  ensureAtlasIndices(atlas) {
+    if (this._atlasIdxRef === atlas) return;
+    this._atlasIdxRef = atlas;
+    this._cFill = FILL_LEVELS.map((row) => Int16Array.from(row, (ch) => atlas.charIndex[ch]));
+    this._cTangent = Int16Array.from(TANGENT_CHARS, (ch) => atlas.charIndex[ch]);
+    this._palIdxCache = {};
+    for (const key of Object.keys(SPACE_PALETTES)) {
+      const p = SPACE_PALETTES[key];
+      this._palIdxCache[key] = {
+        ember: atlas.colorIndex[p.ember],
+        rust: atlas.colorIndex[p.rust],
+        amber: atlas.colorIndex[p.amber],
+        gold: atlas.colorIndex[p.gold],
+        pale: atlas.colorIndex[p.pale],
+        core: atlas.colorIndex[p.core]
+      };
+    }
   }
 
   renderPlanetRingHalf(ctx, atlas, item, frontHalf, ecoActive) {
@@ -774,16 +856,20 @@ export class SpaceLayer {
 
     for (let t = 0; t < ringTracks; t++) {
       const r = innerR + ((outerR - innerR) * t) / Math.max(1, ringTracks - 1);
+      const fade = t === 1 ? 0.72 : 0.48;
+      ctx.globalAlpha = fade;
       for (let a = angStart; a <= angEnd; a += stepAng) {
-        const lx = Math.cos(a) * r;
+        const cosA = Math.cos(a);
+        const lx = cosA * r;
         const ly = Math.sin(a) * r * 0.30;
         const rx = lx * cosT - ly * sinT;
         const ry = lx * sinT + ly * cosT;
         if (!frontHalf && rx * rx + ry * ry < sr * sr * 0.94) continue;
-        const fade = t === 1 ? 0.72 : 0.48;
-        ctx.globalAlpha = fade;
-        const ch = t === 1 ? '=' : Math.abs(Math.cos(a)) > 0.65 ? '-' : '~';
-        atlas.drawGlyph(ctx, ch, sp.ringKey, false, cx + rx, cy + ry, 0.74);
+        const px = cx + rx;
+        const py = cy + ry;
+        if (px < -12 || px > this.width + 12 || py < -12 || py > this.height + 12) continue;
+        const ch = t === 1 ? '=' : Math.abs(cosA) > 0.65 ? '-' : '~';
+        atlas.drawGlyph(ctx, ch, sp.ringKey, false, px, py, 0.74);
       }
     }
   }
@@ -849,25 +935,29 @@ export class SpaceLayer {
     const ly = item.ly;
     const lz = item.lz;
 
+    let lastPAlpha = -1;
     for (let row = -rows; row <= rows; row++) {
       const py = cy + row * stepY;
+      if (py < -12 || py > this.height + 12) continue;
       const ny = -(row * stepY) / sr;
+      const ny2 = ny * ny;
       for (let col = -cols; col <= cols; col++) {
         const px = cx + col * stepX;
+        if (px < -12 || px > this.width + 12) continue;
         const nx = (col * stepX) / sr;
-        const r2 = nx * nx + ny * ny;
+        const r2 = nx * nx + ny2;
         if (r2 > 0.98) continue;
         const nz = Math.sqrt(Math.max(0, 1 - r2));
 
         const ndotl = nx * lx + ny * ly + nz * lz;
         const bandInput =
           sp.bandStyle === 'crater'
-            ? (nx * nx * 1.4 + ny * ny * 1.1) * sp.bandFreq + time * sp.spin
+            ? (nx * nx * 1.4 + ny2 * 1.1) * sp.bandFreq + time * sp.spin
             : sp.bandStyle === 'swirl'
               ? (ny * 0.75 + Math.sin(nx * 2.5 + time * sp.spin) * 0.35) * sp.bandFreq + sp.bandPhase
               : (ny * 0.9 + nx * 0.25) * sp.bandFreq + time * sp.spin + sp.bandPhase;
         const band = (sp.bandStyle === 'crater' ? 0.09 : 0.07) * Math.sin(bandInput);
-        const diffuse = Math.pow(Math.max(0, ndotl), 0.78);
+        const diffuse = ndotl > 0 ? PLANET_DIFFUSE_LUT[Math.min(SPACE_LUT_SIZE, (ndotl * SPACE_LUT_SIZE + 0.5) | 0)] : 0;
         const lit = clamp(diffuse * 0.90 + 0.03 + band * (ndotl > -0.15 ? 1 : 0.18), 0, 1);
         const rimGlow = nz < 0.46 && ndotl > 0.10 ? 0.22 : 0;
         const total = clamp(lit + rimGlow, 0, 1);
@@ -900,7 +990,10 @@ export class SpaceLayer {
           glow = !ecoActive && rimGlow > 0;
         }
 
-        ctx.globalAlpha = alpha;
+        if (alpha !== lastPAlpha) {
+          ctx.globalAlpha = alpha;
+          lastPAlpha = alpha;
+        }
         atlas.drawGlyph(ctx, ch, colorKey, glow, px, py, 0.78);
       }
     }
@@ -917,60 +1010,66 @@ export class SpaceLayer {
 
     const pal = this.getPaletteConfig();
     const cam = this.camera;
-    const cosR = Math.cos(cam.roll);
-    const sinR = Math.sin(cam.roll);
+    const cosR = cam.cosR;
+    const sinR = cam.sinR;
     const r0Dyn = this.r0 * (CAM_DIST / cam.dist);
+    const invR0Dyn = 1 / r0Dyn;
     const focal = this.focal;
     const cx = this.centerX;
     const cy = this.centerY;
 
     // 0. Subtle 3D ASCII Milky Way interstellar dust band
     const dustStep = ecoActive ? 2 : 1;
+    let lastAlpha = -1;
     for (let i = 0; i < this.milkyWay.length; i += dustStep) {
       const m = this.milkyWay[i];
       const dotF = m.sx * cam.fwdX + m.sy * cam.fwdY + m.sz * cam.fwdZ;
       if (dotF <= 0.16) continue;
 
+      const invDotF = focal / dotF;
       const dotR = m.sx * cam.rightX + m.sy * cam.rightY + m.sz * cam.rightZ;
       const dotU = m.sx * cam.upX + m.sy * cam.upY + m.sz * cam.upZ;
-      const px = cx + (dotR / dotF) * focal;
-      const py = cy - (dotU / dotF) * focal;
+      const px = cx + dotR * invDotF;
+      const py = cy - dotU * invDotF;
       if (px < 4 || px > this.width - 4 || py < 4 || py > this.height - 4) continue;
 
       const dx = px - cx;
       const dy = py - cy;
-      const ux = (dx * cosR + dy * sinR) / r0Dyn;
-      const vy = (-dx * sinR + dy * cosR) / r0Dyn;
-      const rShadow = Math.hypot(ux / 1.03, vy / 0.93);
-      if (rShadow < 1.25) continue;
+      const ux = (dx * cosR + dy * sinR) * invR0Dyn;
+      const vy = (-dx * sinR + dy * cosR) * invR0Dyn;
+      if (ux * ux * INV_103_SQ + vy * vy * INV_093_SQ < 1.5625) continue;
 
-      ctx.globalAlpha = m.baseAlpha;
+      if (Math.abs(m.baseAlpha - lastAlpha) > 0.04) {
+        ctx.globalAlpha = m.baseAlpha;
+        lastAlpha = m.baseAlpha;
+      }
       atlas.drawGlyph(ctx, m.char, m.alt ? pal.dustB : pal.dustA, false, px, py, 0.78);
     }
 
     // 1. 3D orbiting celestial starfield with subtle gravitational lensing near the black hole
-    for (let i = 0; i < this.stars.length; i++) {
+    const starStep = ecoActive ? 2 : 1;
+    for (let i = 0; i < this.stars.length; i += starStep) {
       const st = this.stars[i];
       const dotF = st.sx * cam.fwdX + st.sy * cam.fwdY + st.sz * cam.fwdZ;
       if (dotF <= 0.16) continue;
 
+      const invDotF = focal / dotF;
       const dotR = st.sx * cam.rightX + st.sy * cam.rightY + st.sz * cam.rightZ;
       const dotU = st.sx * cam.upX + st.sy * cam.upY + st.sz * cam.upZ;
-      let px = cx + (dotR / dotF) * focal;
-      let py = cy - (dotU / dotF) * focal;
+      let px = cx + dotR * invDotF;
+      let py = cy - dotU * invDotF;
 
       const dx = px - cx;
       const dy = py - cy;
-      const ux = (dx * cosR + dy * sinR) / r0Dyn;
-      const vy = (-dx * sinR + dy * cosR) / r0Dyn;
-      const rShadow = Math.hypot(ux / 1.03, vy / 0.93);
+      const ux = (dx * cosR + dy * sinR) * invR0Dyn;
+      const vy = (-dx * sinR + dy * cosR) * invR0Dyn;
+      const rShadowSq = ux * ux * INV_103_SQ + vy * vy * INV_093_SQ;
 
-      // Occluded behind event horizon shadow
-      if (rShadow < 1.15) continue;
+      if (rShadowSq < 1.3225) continue;
 
-      if (rShadow < 2.4) {
-        const push = (0.95 / (rShadow * rShadow)) * r0Dyn * 0.25;
-        const len = Math.max(1, Math.hypot(dx, dy));
+      if (rShadowSq < 5.76) {
+        const push = (0.95 / rShadowSq) * r0Dyn * 0.25;
+        const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
         px += (dx / len) * push;
         py += (dy / len) * push;
       }
@@ -981,7 +1080,10 @@ export class SpaceLayer {
       const alpha = st.baseAlpha * twinkle;
       if (alpha <= 0.03) continue;
 
-      ctx.globalAlpha = alpha;
+      if (Math.abs(alpha - lastAlpha) > 0.04) {
+        ctx.globalAlpha = alpha;
+        lastAlpha = alpha;
+      }
       atlas.drawGlyph(ctx, st.char, st.colorKey, false, px, py, 0.84);
     }
 
@@ -989,11 +1091,12 @@ export class SpaceLayer {
     for (let i = 0; i < this.shootingStars.length; i++) {
       const s = this.shootingStars[i];
       if (!s.active) continue;
+      if (s.x < -80 || s.x > this.width + 80 || s.y < -80 || s.y > this.height + 80) continue;
       const lifeT = s.age / s.life;
       const fade = Math.sin(lifeT * Math.PI);
       if (fade <= 0.02) continue;
       ctx.globalAlpha = 0.85 * fade;
-      atlas.drawGlyph(ctx, '*', 'starWarm', true, s.x, s.y, 1.0);
+      atlas.drawGlyph(ctx, '*', 'starWarm', !ecoActive, s.x, s.y, 1.0);
       ctx.globalAlpha = 0.45 * fade;
       atlas.drawGlyph(ctx, '·', 'starCool', false, s.x - s.vx * 0.024, s.y - s.vy * 0.024, 0.9);
       ctx.globalAlpha = 0.22 * fade;
@@ -1004,6 +1107,7 @@ export class SpaceLayer {
     for (let i = 0; i < METEOR_POOL_SIZE; i++) {
       const m = meteors[i];
       if (!m.active) continue;
+      if (m.x < -80 || m.x > this.width + 80 || m.y < -80 || m.y > this.height + 80) continue;
       const lifeT = m.age / m.life;
       const fade = Math.sin(lifeT * Math.PI);
       if (fade <= 0.03) continue;
@@ -1026,19 +1130,23 @@ export class SpaceLayer {
       }
     }
 
-    // 4. Pitch-black shadow backdrop inside event horizon aligned with orbiting camera roll
+    // 4. Pitch-black shadow backdrop inside event horizon (cached unit-radius gradient)
+    if (this._holeGradCtx !== ctx || !this._holeGrad) {
+      const g = ctx.createRadialGradient(0, 0, 0.55, 0, 0, 1.06);
+      g.addColorStop(0, 'rgba(1, 1, 3, 0.98)');
+      g.addColorStop(0.84, 'rgba(1, 1, 3, 0.94)');
+      g.addColorStop(1, 'rgba(1, 1, 3, 0)');
+      this._holeGrad = g;
+      this._holeGradCtx = ctx;
+    }
     ctx.globalAlpha = 1;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(cam.roll);
-    ctx.scale(1.03, 0.93);
-    const holeGrad = ctx.createRadialGradient(0, 0, r0Dyn * 0.55, 0, 0, r0Dyn * 1.06);
-    holeGrad.addColorStop(0, 'rgba(1, 1, 3, 0.98)');
-    holeGrad.addColorStop(0.84, 'rgba(1, 1, 3, 0.94)');
-    holeGrad.addColorStop(1, 'rgba(1, 1, 3, 0)');
-    ctx.fillStyle = holeGrad;
+    ctx.scale(1.03 * r0Dyn, 0.93 * r0Dyn);
+    ctx.fillStyle = this._holeGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, r0Dyn * 1.08, 0, Math.PI * 2);
+    ctx.arc(0, 0, 1.08, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -1048,11 +1156,12 @@ export class SpaceLayer {
       if (!p.visible || p.zCam <= cam.dist) continue;
       const dxP = p.screenX - cx;
       const dyP = p.screenY - cy;
-      const uxP = (dxP * cosR + dyP * sinR) / r0Dyn;
-      const vyP = (-dxP * sinR + dyP * cosR) / r0Dyn;
-      const rPShadow = Math.hypot(uxP / 1.03, vyP / 0.93);
-      if (rPShadow >= 2.65) continue;
+      const uxP = (dxP * cosR + dyP * sinR) * invR0Dyn;
+      const vyP = (-dxP * sinR + dyP * cosR) * invR0Dyn;
+      const rPShadowSq = uxP * uxP * INV_103_SQ + vyP * vyP * INV_093_SQ;
+      if (rPShadowSq >= 7.0225) continue;
 
+      const rPShadow = Math.sqrt(rPShadowSq);
       const angP = Math.atan2(vyP / 0.93, uxP / 1.03);
       const strength = smoothstep(2.65, 1.25, rPShadow) * (0.46 + 0.14 * this.flare);
       for (let side = 0; side < 2; side++) {
@@ -1078,161 +1187,272 @@ export class SpaceLayer {
     void solarPhase;
     const count = this.cellCount;
     const flareMult = 1 + 0.85 * this.flare;
-    const solarBoost = 1.0;
     const emberKey = pal.ember;
     const rustKey = pal.rust;
+    const amberKey = pal.amber;
+    const goldKey = pal.gold;
+    const paleKey = pal.pale;
+    const coreKey = pal.core;
     const gScale = ecoActive ? this.glyphScale * 1.22 : this.glyphScale;
 
-    const sinE = Math.sin(cam.elev);
+    const sinE = cam.sinE;
     const absSinE = Math.abs(sinE);
     const absTilt = Math.max(0.21, absSinE * 1.15 + 0.16);
+    const invAbsTilt = 1 / absTilt;
     const signedTilt = sinE >= 0 ? absTilt : -absTilt;
+    const invSignedTilt = 1 / signedTilt;
     const edgeOnMix = 1.0 - smoothstep(0.0, 0.12, absSinE);
-    const invR0Dyn = 1 / r0Dyn;
+    const hasEdgeOn = edgeOnMix > 0.001;
+    const sinEPos = sinE >= 0;
+    const topBias = 1.04 + 0.16 * sinE;
+    const botBias = 0.92 - 0.16 * sinE;
+    const invAuraY = 1 / (0.62 + absTilt * 0.4);
+    const invAuraYSq = invAuraY * invAuraY;
+    const featherBase = 0.32 + absTilt * 0.30;
+    const t090 = time * 0.90;
+    const t125 = time * 1.25 - 1.4;
+    const t045 = time * 0.45;
+    const t095 = time * 0.95;
+    const t120 = time * 1.20;
+    const t055 = time * 0.55;
+    const az = cam.azimuth;
 
+    const candX = this.candX;
+    const candY = this.candY;
+    const candDx = this.candDx;
+    const candDy = this.candDy;
+    const candHash = this.candHash;
+    const candOdd = this.candOdd;
+    const candEdgeFade = this.candEdgeFade;
+
+    const useFast = !atlas.hasCustomDrawGlyph();
+    let cFill;
+    let cTangent;
+    let pIdx;
+    if (useFast) {
+      this.ensureAtlasIndices(atlas);
+      cFill = this._cFill;
+      cTangent = this._cTangent;
+      pIdx = this._palIdxCache[this.palette] || this._palIdxCache.gold;
+    }
+
+    lastAlpha = -1;
     for (let i = 0; i < count; i++) {
-      if (ecoActive && this.candOdd[i]) continue;
-      const dx = this.candDx[i];
-      const dy = this.candDy[i];
+      if (ecoActive && candOdd[i]) continue;
+      const dx = candDx[i];
+      const dy = candDy[i];
       const ux = (dx * cosR + dy * sinR) * invR0Dyn;
       const vy = (-dx * sinR + dy * cosR) * invR0Dyn;
 
-      if (Math.abs(ux) > 8.4 || Math.abs(vy) > 3.8) continue;
+      if (ux > 8.4 || ux < -8.4 || vy > 3.8 || vy < -3.8) continue;
 
-      const rShadow = Math.hypot(ux / 1.03, vy / 0.93);
+      const uxSq = ux * ux;
+      const vySq = vy * vy;
+      const rShadowSq = uxSq * INV_103_SQ + vySq * INV_093_SQ;
+      const rShadow = Math.sqrt(rShadowSq);
       const inside = rShadow < 0.97;
 
-      const signedVy = sinE >= 0 ? vy : -vy;
-      const frontHalf = smoothstep(0.04, 0.22, signedVy);
-      const edgeOnBand = Math.exp(-(vy * vy) / 0.036) * edgeOnMix;
-      const frontStrip = Math.max(frontHalf, edgeOnBand);
+      const signedVy = sinEPos ? vy : -vy;
+      let frontStrip = 0;
+      if (inside) {
+        const frontHalf = smoothstep(0.04, 0.22, signedVy);
+        const edgeOnBand = hasEdgeOn ? Math.exp(-vySq * 27.777778) * edgeOnMix : 0;
+        frontStrip = frontHalf > edgeOnBand ? frontHalf : edgeOnBand;
+        if (frontStrip < 0.06) continue;
+      }
 
-      if (inside && frontStrip < 0.06) continue;
+      // Equatorial accretion disk
+      const diskNormX = ux * 0.8474576;
+      const diskNormY = vy * invAbsTilt;
+      const rDiskSq = diskNormX * diskNormX + diskNormY * diskNormY;
+      let rDisk = 0;
+      let worldPhi = 0;
+      let d = 0;
+      let computedDisk = false;
 
-      // Equatorial accretion disk centered at (0,0) with continuous Keplerian spiral arms
-      const diskNormY = vy / absTilt;
-      const diskNormX = ux / 1.18;
-      const rDisk = Math.hypot(diskNormX, diskNormY);
+      if (rDiskSq > 0.7056 && rDiskSq < 38.44) {
+        rDisk = Math.sqrt(rDiskSq);
+        const diskInner = smoothstep(0.84, 1.16, rDisk);
+        const diskOuter = DISK_OUTER_LUT[(rDisk * INV_DISK_LUT + 0.5) | 0];
+        const diskBase = diskInner * diskOuter;
+        if (diskBase > 0.002) {
+          computedDisk = true;
+          const diskPhi = Math.atan2(vy * invSignedTilt, diskNormX);
+          worldPhi = diskPhi - az;
+          const spiralA = Math.sin(worldPhi * 2.0 - rDisk * 3.6 - t090);
+          const spiralB = Math.sin(worldPhi * 3.0 - rDisk * 5.2 - t125);
+          const dustLane = Math.sin(rDisk * 5.0 - t045 + worldPhi);
+          const diskWave = clamp(0.84 + 0.14 * spiralA + 0.08 * spiralB + 0.05 * dustLane, 0.58, 1.24);
 
-      const diskPhi = Math.atan2(vy / signedTilt, diskNormX);
-      const worldPhi = diskPhi - cam.azimuth;
-      const spiralA = Math.sin(worldPhi * 2.0 - rDisk * 3.6 - time * 0.90);
-      const spiralB = Math.sin(worldPhi * 3.0 - rDisk * 5.2 - time * 1.25 + 1.4);
-      const dustLane = Math.sin(rDisk * 5.0 - time * 0.45 + worldPhi);
-      const diskWave = clamp(0.84 + 0.14 * spiralA + 0.08 * spiralB + 0.05 * dustLane, 0.58, 1.24);
+          const featherScale = featherBase + (ux < 0 ? -ux : ux) * 0.055;
+          const featherRatio = vy / featherScale;
+          const vertFeather = Math.exp(-(featherRatio * featherRatio));
 
-      const diskInner = smoothstep(0.84, 1.16, rDisk);
-      const diskOuter =
-        Math.exp(-Math.pow(Math.max(0, rDisk - 1.15) / 2.55, 1.48)) *
-        smoothstep(6.2, 2.8, rDisk);
-      const featherScale = 0.32 + Math.abs(ux) * 0.055 + absTilt * 0.30;
-      const featherRatio = vy / featherScale;
-      const vertFeather = Math.exp(-(featherRatio * featherRatio));
-
-      const backMask = signedVy < 0.04 ? smoothstep(0.95, 1.32, rShadow) : 1.0;
-      const frontEntry = inside ? frontStrip : 1.0;
-
-      const d = diskInner * diskOuter * (0.46 + 0.54 * vertFeather) * backMask * frontEntry * 1.42 * diskWave;
-
-      // Gravitationally lensed upper & lower arches
-      const ang = Math.atan2(vy, ux);
-      const rDist = Math.hypot(ux, vy);
-      const spinRate = 0.72 / (0.65 + rDist * 0.45);
-      const phase = time * spinRate;
-      const haloWave = 0.86 + 0.14 * Math.sin(ang * 3.0 - time * 0.95 + rDist * 2.8);
-
-      const rHaloTop = Math.hypot(ux / 1.18, (vy + 0.04) / 1.06);
-      const topArch =
-        vy < 0.16
-          ? Math.exp(-((rHaloTop - 1.09) / 0.26) * ((rHaloTop - 1.09) / 0.26)) *
-            smoothstep(-0.35, 0.25, -vy) *
-            smoothstep(0.95, 1.04, rShadow)
-          : 0;
-
-      const rHaloBot = Math.hypot(ux / 1.15, (vy - 0.06) / 1.04);
-      const botArch =
-        vy > -0.16
-          ? Math.exp(-((rHaloBot - 1.07) / 0.22) * ((rHaloBot - 1.07) / 0.22)) *
-            smoothstep(-0.35, 0.25, vy) *
-            smoothstep(0.95, 1.04, rShadow)
-          : 0;
-
-      const topBias = 1.04 + 0.16 * sinE;
-      const botBias = 0.92 - 0.16 * sinE;
-      const h = Math.max(topArch * topBias, botArch * botBias) * haloWave;
-
-      // Photon ring with orbiting hot spot
-      const ringWave = 0.90 + 0.14 * Math.sin(ang * 4.0 - time * 1.20) + 0.12 * Math.sin(ang - time * 0.55);
-      const rng =
-        Math.exp(-((rShadow - 1.01) / 0.095) * ((rShadow - 1.01) / 0.095)) *
-        1.04 *
-        smoothstep(0.94, 1.0, rShadow) *
-        ringWave;
-
-      // Outer ember aura
-      const rAura = Math.hypot(ux / 1.4, vy / (0.62 + absTilt * 0.4));
-      const aura =
-        Math.exp(-Math.pow(Math.max(0, rAura - 1.02) / 1.75, 1.42)) *
-        0.40 *
-        smoothstep(0.92, 1.14, rShadow);
-
-      const doppler = 1.0 - 0.15 * Math.tanh(ux * 0.52);
+          const backMask = signedVy < 0.04 ? smoothstep(0.95, 1.32, rShadow) : 1.0;
+          const frontEntry = inside ? frontStrip : 1.0;
+          d = diskBase * (0.46 + 0.54 * vertFeather) * backMask * frontEntry * 1.42 * diskWave;
+        }
+      }
 
       let heat;
+      let rng = 0;
+      let h = 0;
+      let aura = 0;
+      let rDist = 0;
+
       if (inside) {
+        if (d <= 0.08) continue;
         const frontFade = smoothstep(0.08, 0.26, d);
-        heat = d * frontFade * doppler * flareMult * solarBoost;
+        const doppler = 1.0 - 0.15 * fastTanh(ux * 0.52);
+        heat = d * frontFade * doppler * flareMult * candEdgeFade[i];
+        if (heat <= 0.04) continue;
+        rDist = Math.sqrt(uxSq + vySq);
       } else {
+        // Check aura first (cheap LUT, no trig)
+        if (rShadow > 0.92) {
+          const rAuraSq = uxSq * INV_140_SQ + vySq * invAuraYSq;
+          if (rAuraSq < 42.25) {
+            const rAura = Math.sqrt(rAuraSq);
+            aura = AURA_LUT[(rAura * INV_AURA_LUT + 0.5) | 0] * smoothstep(0.92, 1.14, rShadow);
+          }
+        }
+
+        // Gated upper & lower lensed arches
+        let topArch = 0;
+        if (vy < 0.16 && rShadow > 0.95) {
+          const vyT = vy + 0.04;
+          const rHaloTop = Math.sqrt(uxSq * INV_118_SQ + vyT * vyT * INV_106_SQ);
+          const dt = (rHaloTop - 1.09) * 3.8461538;
+          if (dt > -3.2 && dt < 3.2) {
+            topArch = Math.exp(-(dt * dt)) * smoothstep(-0.35, 0.25, -vy) * smoothstep(0.95, 1.04, rShadow);
+          }
+        }
+
+        let botArch = 0;
+        if (vy > -0.16 && rShadow > 0.95) {
+          const vyB = vy - 0.06;
+          const rHaloBot = Math.sqrt(uxSq * INV_115_SQ + vyB * vyB * INV_104_SQ);
+          const db = (rHaloBot - 1.07) * 4.5454545;
+          if (db > -3.2 && db < 3.2) {
+            botArch = Math.exp(-(db * db)) * smoothstep(-0.35, 0.25, vy) * smoothstep(0.95, 1.04, rShadow);
+          }
+        }
+
+        let rngBase = 0;
+        if (rShadow > 0.72 && rShadow < 1.35) {
+          const dr = (rShadow - 1.01) * 10.5263158;
+          rngBase = Math.exp(-(dr * dr)) * 1.04 * smoothstep(0.94, 1.0, rShadow);
+        }
+
+        // Early-out before atan2/sin/tanh for the ~55% empty outer cells
+        if (d <= 0.01 && topArch <= 0.01 && botArch <= 0.01 && rngBase <= 0.01 && aura * 0.55 * flareMult <= 0.035) {
+          continue;
+        }
+
+        rDist = Math.sqrt(uxSq + vySq);
+        const needAng = topArch > 0.005 || botArch > 0.005 || rngBase > 0.005;
+        const ang = needAng ? Math.atan2(vy, ux) : 0;
+
+        if (topArch > 0.005 || botArch > 0.005) {
+          const haloWave = 0.86 + 0.14 * Math.sin(ang * 3.0 - t095 + rDist * 2.8);
+          const tb = topArch * topBias;
+          const bb = botArch * botBias;
+          h = (tb > bb ? tb : bb) * haloWave;
+        }
+
+        if (rngBase > 0.005) {
+          const ringWave = 0.90 + 0.14 * Math.sin(ang * 4.0 - t120) + 0.12 * Math.sin(ang - t055);
+          rng = rngBase * ringWave;
+        }
+
+        const doppler = 1.0 - 0.15 * fastTanh(ux * 0.52);
         const clampedAura = clamp(aura * 0.55, 0, 1);
         const clampedHalo = clamp(h, 0, 1);
         const screenBlend = 1 - (1 - clampedAura) * (1 - clampedHalo);
-        const soft = Math.max(screenBlend, Math.max(d, h));
-        const rawHeat = Math.max(soft, rng * 1.06);
-        heat = rawHeat * doppler * flareMult * solarBoost;
+        const dh = d > h ? d : h;
+        const soft = screenBlend > dh ? screenBlend : dh;
+        const rngScaled = rng * 1.06;
+        const rawHeat = soft > rngScaled ? soft : rngScaled;
+        heat = rawHeat * doppler * flareMult * candEdgeFade[i];
+        if (heat <= 0.04) continue;
       }
 
-      heat *= this.candEdgeFade[i];
+      if (!computedDisk) {
+        rDisk = Math.sqrt(rDiskSq);
+        worldPhi = Math.atan2(vy * invSignedTilt, diskNormX) - az;
+      }
 
-      if (heat <= 0.04) continue;
-
-      const level = clamp(Math.floor(heat * 3.5), 0, 3);
-      const rawIdx = this.candHash[i] + Math.floor(phase * 1.6 + worldPhi * 1.4 + rDisk * 3.2);
+      const spinRate = 0.72 / (0.65 + rDist * 0.45);
+      const phase = time * spinRate;
+      const level = clamp((heat * 3.5) | 0, 0, 3);
+      const rawIdx = candHash[i] + Math.floor(phase * 1.6 + worldPhi * 1.4 + rDisk * 3.2);
       const charIdx = ((rawIdx % 12) + 12) % 12;
-      let char = FILL_LEVELS[level][charIdx];
 
-      const isRingDominant = rng > aura * 0.95 && rng > d * 1.25 && rng > h * 1.15 && !inside;
-      if (isRingDominant && heat > 0.62 && this.candHash[i] % 4 === 0) {
-        char = TANGENT_CHARS[getTangentCharIndex(ux, vy)];
-      }
+      const isRingDominant = !inside && rng > aura * 0.95 && rng > d * 1.25 && rng > h * 1.15;
+      const useTangent = isRingDominant && heat > 0.62 && (candHash[i] & 3) === 0;
 
-      let colorKey;
-      let glowing = false;
       let alpha;
+      let glowing = false;
+      let colorBucket;
 
       if (heat < 0.22) {
-        colorKey = emberKey;
+        colorBucket = 0;
         alpha = clamp(((heat - 0.04) / 0.18) * 0.48, 0.03, 0.48);
       } else if (heat < 0.40) {
-        colorKey = rustKey;
+        colorBucket = 1;
         alpha = 0.54 + (heat - 0.22) * 1.1;
       } else if (heat < 0.62) {
-        colorKey = pal.amber;
+        colorBucket = 2;
         alpha = 0.72 + (heat - 0.40) * 0.7;
       } else if (heat < 0.86) {
-        colorKey = pal.gold;
+        colorBucket = 3;
         alpha = 0.86 + (heat - 0.62) * 0.4;
       } else if (heat < 1.12) {
-        colorKey = pal.pale;
+        colorBucket = 4;
         glowing = !ecoActive;
         alpha = 0.94;
       } else {
-        colorKey = pal.core;
+        colorBucket = 5;
         glowing = !ecoActive;
         alpha = 1;
       }
 
-      ctx.globalAlpha = alpha;
-      atlas.drawGlyph(ctx, char, colorKey, glowing, this.candX[i], this.candY[i], gScale);
+      if (Math.abs(alpha - lastAlpha) > 0.04) {
+        ctx.globalAlpha = alpha;
+        lastAlpha = alpha;
+      }
+
+      if (useFast) {
+        const cIdx = useTangent ? cTangent[getTangentCharIndex(ux, vy)] : cFill[level][charIdx];
+        const rIdx =
+          colorBucket === 0
+            ? pIdx.ember
+            : colorBucket === 1
+              ? pIdx.rust
+              : colorBucket === 2
+                ? pIdx.amber
+                : colorBucket === 3
+                  ? pIdx.gold
+                  : colorBucket === 4
+                    ? pIdx.pale
+                    : pIdx.core;
+        atlas.drawGlyphIndexed(ctx, cIdx, rIdx, glowing, candX[i], candY[i], gScale);
+      } else {
+        const char = useTangent ? TANGENT_CHARS[getTangentCharIndex(ux, vy)] : FILL_LEVELS[level][charIdx];
+        const colorKey =
+          colorBucket === 0
+            ? emberKey
+            : colorBucket === 1
+              ? rustKey
+              : colorBucket === 2
+                ? amberKey
+                : colorBucket === 3
+                  ? goldKey
+                  : colorBucket === 4
+                    ? paleKey
+                    : coreKey;
+        atlas.drawGlyph(ctx, char, colorKey, glowing, candX[i], candY[i], gScale);
+      }
     }
 
     // 6. Any foreground planets (if zCam <= cam.dist)
@@ -1247,6 +1467,7 @@ export class SpaceLayer {
     for (let i = 0; i < STARDUST_POOL_SIZE; i++) {
       const p = dust[i];
       if (!p.active) continue;
+      if (p.x < -16 || p.x > this.width + 16 || p.y < -16 || p.y > this.height + 16) continue;
       const lifeT = p.age / p.life;
       const entry = Math.min(1, p.age * 6);
       const exit = 1 - lifeT * lifeT;

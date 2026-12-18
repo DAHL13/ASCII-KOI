@@ -38,11 +38,7 @@
 }
 
 html {
-  transition:
-    --bg-base 0.9s ease,
-    --bg-radial-1 0.9s ease,
-    --bg-radial-2 0.9s ease,
-    --bg-radial-accent 0.9s ease;
+  background-color: #05080f;
 }
 
 html,
@@ -52,7 +48,6 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: var(--bg-base);
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -62,6 +57,12 @@ body {
 
 body {
   position: relative;
+  background-color: var(--bg-base);
+  transition:
+    --bg-base 0.9s ease,
+    --bg-radial-1 0.9s ease,
+    --bg-radial-2 0.9s ease,
+    --bg-radial-accent 0.9s ease;
   background:
     radial-gradient(circle at 76% 24%, var(--bg-radial-accent) 0%, transparent 48%),
     radial-gradient(

@@ -77,7 +77,13 @@ export class KoiPondEngine {
     }));
 
     this.schoolEnabled = Boolean(options.schoolEnabled);
-    this.baitSchool = new BaitSchool(this.width, this.height);
+    this._baitSchool = this.schoolEnabled ? new BaitSchool(this.width, this.height) : null;
+    this._populationDirty = this.isNonAquaticMode();
+    this._hasActiveFood = false;
+    this._hasActiveRipples = false;
+    this._hasActiveTrails = false;
+    this.onEcoChange = options.onEcoChange || null;
+    this._lastNotifiedEco = null;
 
     this.mouse = {
       x: this.width * 0.5,
@@ -116,7 +122,9 @@ export class KoiPondEngine {
     }
 
     this.resize();
-    this.syncPopulation();
+    if (!this._populationDirty) {
+      this.syncPopulation();
+    }
 
     this.handleResize = () => {
       clearTimeout(this._resizeTimer);
@@ -131,6 +139,13 @@ export class KoiPondEngine {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.watchDpr();
     this.syncAtlasGlow();
+  }
+
+  get baitSchool() {
+    if (!this._baitSchool) {
+      this._baitSchool = new BaitSchool(this.width, this.height);
+    }
+    return this._baitSchool;
   }
 
   getCreatureCount() {
@@ -168,8 +183,19 @@ export class KoiPondEngine {
   }
 
   syncAtlasGlow() {
+    const ecoActive = this.isEcoActive();
     if (this.atlas && typeof this.atlas.setGlowEnabled === 'function') {
-      this.atlas.setGlowEnabled(!this.isEcoActive());
+      this.atlas.setGlowEnabled(!ecoActive);
+    }
+    if (ecoActive !== this._lastNotifiedEco) {
+      this._lastNotifiedEco = ecoActive;
+      if (this.onEcoChange) {
+        this.onEcoChange(ecoActive);
+      }
+      const targetDpr = Math.min(window.devicePixelRatio || 1, ecoActive ? 1.5 : 2.0);
+      if (Math.abs(targetDpr - this.dpr) >= 0.05) {
+        this.resize();
+      }
     }
   }
 
@@ -258,7 +284,8 @@ export class KoiPondEngine {
   }
 
   resize() {
-    this.dpr = window.devicePixelRatio || 1;
+    const maxDpr = this.isEcoActive() ? 1.5 : 2.0;
+    this.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
@@ -297,7 +324,9 @@ export class KoiPondEngine {
         c.centerY += dy;
       }
     }
-    this.baitSchool.resize(this.width, this.height);
+    if (this._baitSchool) {
+      this._baitSchool.resize(this.width, this.height);
+    }
   }
 
   setObstacleRect(rect) {
@@ -321,6 +350,9 @@ export class KoiPondEngine {
 
   setSchoolEnabled(enabled) {
     this.schoolEnabled = Boolean(enabled);
+    if (this.schoolEnabled && !this._baitSchool) {
+      this._baitSchool = new BaitSchool(this.width, this.height);
+    }
   }
 
   syncFishCount(targetCount) {
@@ -387,6 +419,7 @@ export class KoiPondEngine {
   }
 
   syncPopulation() {
+    this._populationDirty = false;
     const targets = this.computeSpeciesTargets();
     const bySpecies = { koi: [], turtle: [], whaleShark: [], hammerhead: [], mantaRay: [], giantCarp: [] };
 
@@ -424,6 +457,7 @@ export class KoiPondEngine {
     slot.age = -delay;
     slot.vx = randRange(-5, 5);
     slot.vy = randRange(-5, 5);
+    this._hasActiveFood = true;
   }
 
   dropFood(x, y) {
@@ -560,6 +594,7 @@ export class KoiPondEngine {
     slot.maxRadius = maxRadius;
     slot.intensity = intensity;
     slot.alt = (this.rippleSeq++ & 1) === 1;
+    this._hasActiveRipples = true;
   }
 
   spawnTrailGlyph(x, y, char = '·', colorKey = null) {
@@ -573,6 +608,7 @@ export class KoiPondEngine {
     slot.life = randRange(0.65, 1.2);
     slot.char = char;
     slot.colorKey = colorKey;
+    this._hasActiveTrails = true;
   }
 
   onMouseMove(x, y) {
@@ -581,18 +617,19 @@ export class KoiPondEngine {
     if (this.isNonAquaticMode()) {
       this.mouse.active = false;
       this.mouse.energy = 0;
+      if (this.ecosystem && this.ecosystem.setPointer) {
+        this.ecosystem.setPointer(x, y, true);
+      }
       return;
     }
 
     this.mouse.active = true;
     this.mouse.energy = Math.min(1.0, this.mouse.energy + 0.35);
 
-    if (this.ecosystem && this.ecosystem.setPointer) {
-      this.ecosystem.setPointer(x, y, true);
-    }
-
-    const dist = Math.hypot(x - this.mouse.lastSpawnX, y - this.mouse.lastSpawnY);
-    if (dist > 18) {
+    const dx = x - this.mouse.lastSpawnX;
+    const dy = y - this.mouse.lastSpawnY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > 324) {
       this.mouse.lastSpawnX = x;
       this.mouse.lastSpawnY = y;
 
@@ -605,12 +642,12 @@ export class KoiPondEngine {
         );
       }
 
-      if (dist > 34) {
+      if (distSq > 1156) {
         this.spawnRipple(x, y, 48, 0.85, 0.32);
       }
 
       if (this.ecosystem && this.ecosystem.isPlanktonEnabled && this.ecosystem.isPlanktonEnabled()) {
-        const sparks = dist > 42 ? 3 : 1;
+        const sparks = distSq > 1764 ? 3 : 1;
         for (let i = 0; i < sparks; i++) {
           this.ecosystem.spawnPlankton(x + randRange(-12, 12), y + randRange(-10, 10));
         }
@@ -663,7 +700,7 @@ export class KoiPondEngine {
     if (!this.running || this.pausedByVisibility) return;
 
     const ecoNow = this.isEcoActive();
-    const minFrameMs = this.reducedMotion ? 50 : ecoNow ? 33.3 : 0;
+    const minFrameMs = this.reducedMotion ? 46.0 : ecoNow ? 29.0 : 0;
     if (minFrameMs > 0 && now - this.lastFrameTime < minFrameMs) {
       this.rafId = requestAnimationFrame(this.loop);
       return;
@@ -683,9 +720,14 @@ export class KoiPondEngine {
     const elapsed = now - this.fpsSampleStart;
     if (elapsed >= 350) {
       this.fps = Math.round((this.fpsFrameCount * 1000) / elapsed);
+      const realFrameMs = elapsed / Math.max(1, this.fpsFrameCount);
       this.fpsSampleStart = now;
       this.fpsFrameCount = 0;
-      this.evaluateAdaptiveQuality(this.frameTimeMs, elapsed / 1000);
+      const effectiveMs =
+        minFrameMs === 0 && realFrameMs > 26
+          ? Math.max(this.frameTimeMs, realFrameMs)
+          : this.frameTimeMs;
+      this.evaluateAdaptiveQuality(effectiveMs, elapsed / 1000);
       if (this.onMetrics) {
         this.onMetrics(this.fps, this.frameTimeMs, this.isEcoActive());
       }
@@ -702,63 +744,87 @@ export class KoiPondEngine {
       this.ecosystem.update(dt);
     }
 
-    const ripples = this.ripplePool.items;
-    for (let i = 0; i < RIPPLE_POOL_SIZE; i++) {
-      const r = ripples[i];
-      if (!r.active) continue;
-      r.age += dt;
-      if (r.age >= r.duration) {
-        r.active = false;
+    if (this._hasActiveRipples) {
+      let anyRipple = false;
+      const ripples = this.ripplePool.items;
+      for (let i = 0; i < RIPPLE_POOL_SIZE; i++) {
+        const r = ripples[i];
+        if (!r.active) continue;
+        r.age += dt;
+        if (r.age >= r.duration) {
+          r.active = false;
+        } else {
+          anyRipple = true;
+        }
       }
+      this._hasActiveRipples = anyRipple;
     }
 
-    const trailDamp = dampFactor(0.96, dt);
-    const trails = this.trailPool.items;
-    for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
-      const p = trails[i];
-      if (!p.active) continue;
-      p.age += dt;
-      if (p.age >= p.life) {
-        p.active = false;
-        continue;
+    if (this._hasActiveTrails) {
+      let anyTrail = false;
+      const trailDamp = dampFactor(0.96, dt);
+      const trails = this.trailPool.items;
+      for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
+        const p = trails[i];
+        if (!p.active) continue;
+        p.age += dt;
+        if (p.age >= p.life) {
+          p.active = false;
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= trailDamp;
+        p.vy *= trailDamp;
+        anyTrail = true;
       }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= trailDamp;
-      p.vy *= trailDamp;
+      this._hasActiveTrails = anyTrail;
     }
 
     if (this.isNonAquaticMode()) return;
 
-    const foodDamp = dampFactor(0.97, dt);
+    if (this._populationDirty) {
+      this.syncPopulation();
+    }
+
     const foods = this.foodPool.items;
-    for (let i = 0; i < FOOD_POOL_SIZE; i++) {
-      const f = foods[i];
-      if (!f.active) continue;
-      f.age += dt;
-      if (f.age < 0) continue;
+    if (this._hasActiveFood) {
+      let anyFood = false;
+      const foodDamp = dampFactor(0.97, dt);
+      for (let i = 0; i < FOOD_POOL_SIZE; i++) {
+        const f = foods[i];
+        if (!f.active) continue;
+        f.age += dt;
+        if (f.age < 0) {
+          anyFood = true;
+          continue;
+        }
 
-      f.x += f.vx * dt;
-      f.y += f.vy * dt;
-      f.vx *= foodDamp;
-      f.vy *= foodDamp;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.vx *= foodDamp;
+        f.vy *= foodDamp;
 
-      let eaten = false;
-      for (let k = 0; k < this.creatures.length; k++) {
-        const c = this.creatures[k];
-        const dx = c.x - f.x;
-        const dy = c.y - f.y;
-        const eatR = 18 + c.maxRadius * 0.4;
-        if (dx * dx + dy * dy < eatR * eatR) {
-          eaten = true;
-          this.spawnRipple(f.x, f.y, 72, 0.95, 0.68);
-          break;
+        let eaten = false;
+        for (let k = 0; k < this.creatures.length; k++) {
+          const c = this.creatures[k];
+          const dx = c.x - f.x;
+          const dy = c.y - f.y;
+          const eatR = 18 + c.maxRadius * 0.4;
+          if (dx * dx + dy * dy < eatR * eatR) {
+            eaten = true;
+            this.spawnRipple(f.x, f.y, 72, 0.95, 0.68);
+            break;
+          }
+        }
+
+        if (eaten || f.age > 24) {
+          f.active = false;
+        } else {
+          anyFood = true;
         }
       }
-
-      if (eaten || f.age > 24) {
-        f.active = false;
-      }
+      this._hasActiveFood = anyFood;
     }
 
     for (let i = 0; i < this.creatures.length; i++) {
@@ -767,7 +833,7 @@ export class KoiPondEngine {
         this.width,
         this.height,
         this.creatures,
-        foods,
+        this._hasActiveFood ? foods : null,
         this.mouse,
         this.obstacleRect,
         this.stonesRect,
@@ -798,69 +864,76 @@ export class KoiPondEngine {
     const theme = this.ecosystem.getTheme();
     const nonAquatic = this.isNonAquaticMode();
 
-    this.ecosystem.renderSubaqueous(ctx, atlas, ecoActive);
+    this.ecosystem.renderSubaqueous(ctx, atlas, ecoActive, theme);
 
     if (!nonAquatic && this.schoolEnabled) {
-      this.baitSchool.render(ctx, atlas);
+      this.baitSchool.render(ctx, atlas, ecoActive);
     }
 
-    const trails = this.trailPool.items;
-    for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
-      const p = trails[i];
-      if (!p.active) continue;
-      const alpha = (1 - p.age / p.life) * 0.36;
-      if (alpha <= 0.02) continue;
-      const gx = (Math.floor(p.x / CELL_W) + 0.5) * CELL_W;
-      const gy = (Math.floor(p.y / CELL_H) + 0.5) * CELL_H;
-      ctx.globalAlpha = alpha;
-      atlas.drawGlyph(ctx, p.char, p.colorKey || theme.trailKey, false, gx, gy);
+    if (this._hasActiveTrails) {
+      const trails = this.trailPool.items;
+      for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
+        const p = trails[i];
+        if (!p.active) continue;
+        const alpha = (1 - p.age / p.life) * 0.36;
+        if (alpha <= 0.02) continue;
+        const gx = (Math.floor(p.x / CELL_W) + 0.5) * CELL_W;
+        const gy = (Math.floor(p.y / CELL_H) + 0.5) * CELL_H;
+        ctx.globalAlpha = alpha;
+        atlas.drawGlyph(ctx, p.char, p.colorKey || theme.trailKey, false, gx, gy);
+      }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
 
     if (!nonAquatic) {
+      if (this._populationDirty) {
+        this.syncPopulation();
+      }
       for (let i = 0; i < this.creatures.length; i++) {
-        this.creatures[i].render(ctx, atlas, this.ecosystem, this.time, this.width, this.height);
+        this.creatures[i].render(ctx, atlas, this.ecosystem, this.time, this.width, this.height, ecoActive);
       }
     }
 
-    const ripples = this.ripplePool.items;
-    for (let i = 0; i < RIPPLE_POOL_SIZE; i++) {
-      const r = ripples[i];
-      if (!r.active) continue;
-      const progress = r.age / r.duration;
-      const radius = Math.max(4, progress * r.maxRadius);
-      const alpha = (1 - progress) * r.intensity * 0.58;
-      if (alpha <= 0.02) continue;
+    if (this._hasActiveRipples) {
+      const ripples = this.ripplePool.items;
+      for (let i = 0; i < RIPPLE_POOL_SIZE; i++) {
+        const r = ripples[i];
+        if (!r.active) continue;
+        const progress = r.age / r.duration;
+        const radius = Math.max(4, progress * r.maxRadius);
+        const alpha = (1 - progress) * r.intensity * 0.58;
+        if (alpha <= 0.02) continue;
 
-      const charIndex = clamp(Math.floor(progress * RIPPLE_CHARS.length), 0, RIPPLE_CHARS.length - 1);
-      const char = RIPPLE_CHARS[charIndex];
-      const stepAngle = Math.max(0.18, CELL_W / radius);
-      const colorKey = r.alt ? theme.rippleSecondaryKey : theme.ripplePrimaryKey;
-      const glow = progress < 0.35;
+        const charIndex = clamp(Math.floor(progress * RIPPLE_CHARS.length), 0, RIPPLE_CHARS.length - 1);
+        const char = RIPPLE_CHARS[charIndex];
+        const stepAngle = Math.max(0.18, CELL_W / radius);
+        const colorKey = r.alt ? theme.rippleSecondaryKey : theme.ripplePrimaryKey;
+        const glow = !ecoActive && progress < 0.35;
 
-      ctx.globalAlpha = alpha;
-      let prevGx = NaN;
-      let prevGy = NaN;
-      let firstGx = NaN;
-      let firstGy = NaN;
-      for (let a = 0; a < Math.PI * 2; a += stepAngle) {
-        const rx = r.x + Math.cos(a) * radius;
-        const ry = r.y + Math.sin(a) * radius;
-        const gx = (Math.floor(rx / CELL_W) + 0.5) * CELL_W;
-        const gy = (Math.floor(ry / CELL_H) + 0.5) * CELL_H;
-        if (gx === prevGx && gy === prevGy) continue;
-        if (a > 0 && gx === firstGx && gy === firstGy) continue;
-        if (Number.isNaN(firstGx)) {
-          firstGx = gx;
-          firstGy = gy;
+        ctx.globalAlpha = alpha;
+        let prevGx = NaN;
+        let prevGy = NaN;
+        let firstGx = NaN;
+        let firstGy = NaN;
+        for (let a = 0; a < Math.PI * 2; a += stepAngle) {
+          const rx = r.x + Math.cos(a) * radius;
+          const ry = r.y + Math.sin(a) * radius;
+          const gx = (Math.floor(rx / CELL_W) + 0.5) * CELL_W;
+          const gy = (Math.floor(ry / CELL_H) + 0.5) * CELL_H;
+          if (gx === prevGx && gy === prevGy) continue;
+          if (a > 0 && gx === firstGx && gy === firstGy) continue;
+          if (Number.isNaN(firstGx)) {
+            firstGx = gx;
+            firstGy = gy;
+          }
+          prevGx = gx;
+          prevGy = gy;
+          atlas.drawGlyph(ctx, char, colorKey, glow, gx, gy);
         }
-        prevGx = gx;
-        prevGy = gy;
-        atlas.drawGlyph(ctx, char, colorKey, glow, gx, gy);
       }
     }
 
-    if (!nonAquatic) {
+    if (!nonAquatic && this._hasActiveFood) {
       const foods = this.foodPool.items;
       for (let i = 0; i < FOOD_POOL_SIZE; i++) {
         const f = foods[i];
@@ -871,18 +944,18 @@ export class KoiPondEngine {
         const gy = (Math.floor(f.y / CELL_H) + 0.5) * CELL_H;
 
         ctx.globalAlpha = pulse;
-        atlas.drawGlyph(ctx, '*', theme.pelletKey, true, gx, gy);
+        atlas.drawGlyph(ctx, '*', theme.pelletKey, !ecoActive, gx, gy);
 
         if (Math.sin(this.time * 5 + i) > 0.1) {
           ctx.globalAlpha = 0.28;
-          atlas.drawGlyph(ctx, '·', theme.pelletKey, true, gx - CELL_W, gy);
-          atlas.drawGlyph(ctx, '·', theme.pelletKey, true, gx + CELL_W, gy);
+          atlas.drawGlyph(ctx, '·', theme.pelletKey, !ecoActive, gx - CELL_W, gy);
+          atlas.drawGlyph(ctx, '·', theme.pelletKey, !ecoActive, gx + CELL_W, gy);
         }
       }
     }
 
     ctx.globalAlpha = 1;
-    this.ecosystem.renderSurface(ctx, atlas);
-    this.ecosystem.renderAtmospheric(ctx, atlas);
+    this.ecosystem.renderSurface(ctx, atlas, ecoActive, theme);
+    this.ecosystem.renderAtmospheric(ctx, atlas, ecoActive, theme);
   }
 }

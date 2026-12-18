@@ -30,9 +30,10 @@ export class GiantCarp extends AquaticCreature {
       maxTailT: 1.1,
       tailExtraProj: 1.65
     });
+    this.buildBodyRadiusLut((t) => this._evalBodyRadiusRaw(t), 0.9, 128);
   }
 
-  bodyRadiusAt(t) {
+  _evalBodyRadiusRaw(t) {
     if (t < 0 || t > 0.9) return 0;
     if (t < 0.24) {
       const s = t / 0.24;
@@ -40,6 +41,10 @@ export class GiantCarp extends AquaticCreature {
     }
     const s = (t - 0.24) / 0.66;
     return this.maxRadius * (0.14 + 0.86 * Math.pow(Math.max(0, 1 - s), 1.32));
+  }
+
+  bodyRadiusAt(t) {
+    return this.sampleBodyRadiusLut(t);
   }
 
   evaluateCell(bestT, bestSignedDist, px, py, time, out) {
@@ -51,7 +56,8 @@ export class GiantCarp extends AquaticCreature {
 
     if (bestT >= 0 && bestT <= 0.88 && absDist <= bodyR) {
       const norm = absDist / Math.max(1, bodyR);
-      density = Math.pow(clamp(1 - norm * norm * 0.85, 0, 1), 0.72);
+      const baseD = clamp(1 - norm * norm * 0.85, 0, 1);
+      density = Math.sqrt(baseD * Math.sqrt(baseD));
       if (bestT > 0.06 && bestT < 0.13 && norm > 0.44 && norm < 0.76) {
         isEye = true;
       }
@@ -74,8 +80,8 @@ export class GiantCarp extends AquaticCreature {
     }
 
     if (bestT > 0.80 && bestT <= 1.1) {
-      const s = (bestT - 0.80) / 0.30;
-      const veilReach = this.maxRadius * lerp(0.18, 1.35, Math.pow(s, 0.75));
+      const s = (bestT - 0.80) * (1 / 0.30);
+      const veilReach = this.maxRadius * lerp(0.18, 1.35, Math.sqrt(s * Math.sqrt(s)));
       if (absDist <= veilReach) {
         const fork = 0.72 + 0.28 * Math.sin(Math.min(1, absDist / Math.max(1, veilReach)) * Math.PI * 0.85);
         const veilD = (1 - s * 0.42) * fork * 0.78;

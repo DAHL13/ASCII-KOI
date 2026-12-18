@@ -30,6 +30,10 @@ export class PomodoroController {
     this.biome = options.biome || 'pond';
     this.baseDocTitle = options.baseTitle || document.title || t('pageTitlePond');
     this.handleStorage = this.onStorageEvent.bind(this);
+    this.handleVisibility = this.onVisibilityChange.bind(this);
+    this._lastRenderedRunning = null;
+    this._lastTimeText = '';
+    this._lastDocTitle = '';
 
     this.ringEl.style.strokeDasharray = `${this.circumference}`;
     this.bindEvents();
@@ -37,6 +41,7 @@ export class PomodoroController {
     this.setCollapsed(Boolean(options.collapsed), false);
     this.loadState(true);
     window.addEventListener('storage', this.handleStorage);
+    document.addEventListener('visibilitychange', this.handleVisibility);
     this.render();
   }
 
@@ -174,6 +179,7 @@ export class PomodoroController {
 
   startTicker() {
     this.stopTicker();
+    if (document.hidden) return;
     this.timerId = setInterval(() => {
       const leftSec = Math.max(0, Math.ceil((this.endWallClockMs - Date.now()) / 1000));
       if (leftSec !== this.remainingSec) {
@@ -184,6 +190,23 @@ export class PomodoroController {
         this.completeSession();
       }
     }, 250);
+  }
+
+  onVisibilityChange() {
+    if (document.hidden) {
+      this.stopTicker();
+      return;
+    }
+    if (this.running && this.endWallClockMs > 0) {
+      const leftSec = Math.max(0, Math.ceil((this.endWallClockMs - Date.now()) / 1000));
+      if (leftSec <= 0) {
+        this.completeSession();
+      } else {
+        this.remainingSec = leftSec;
+        this.render();
+        this.startTicker();
+      }
+    }
   }
 
   stopTicker() {
@@ -358,6 +381,8 @@ export class PomodoroController {
   }
 
   updatePlayIcon() {
+    if (this._lastRenderedRunning === this.running) return;
+    this._lastRenderedRunning = this.running;
     this.playBtn.setAttribute('aria-label', this.running ? t('pomoPauseAria') : t('pomoStartAria'));
     this.playBtn.title = this.running ? t('pomoPause') : t('pomoStart');
     this.playBtn.classList.toggle('is-running', this.running);
@@ -366,7 +391,11 @@ export class PomodoroController {
   render() {
     const mins = String(Math.floor(this.remainingSec / 60)).padStart(2, '0');
     const secs = String(this.remainingSec % 60).padStart(2, '0');
-    this.timeEl.textContent = `${mins}:${secs}`;
+    const timeText = `${mins}:${secs}`;
+    if (timeText !== this._lastTimeText) {
+      this._lastTimeText = timeText;
+      this.timeEl.textContent = timeText;
+    }
 
     const total = this.durations[this.mode];
     const progress = total > 0 ? this.remainingSec / total : 0;
@@ -375,13 +404,18 @@ export class PomodoroController {
     this.updatePlayIcon();
 
     const docLabel = this.mode === 'focus' ? t('pomoDocFocus') : t('pomoDocBreak');
-    document.title = this.running ? `${mins}:${secs} · ${docLabel} — ${this.baseDocTitle}` : this.baseDocTitle;
+    const nextTitle = this.running ? `${timeText} · ${docLabel} — ${this.baseDocTitle}` : this.baseDocTitle;
+    if (nextTitle !== this._lastDocTitle) {
+      this._lastDocTitle = nextTitle;
+      document.title = nextTitle;
+    }
   }
 
   destroy() {
     this.stopTicker();
     this.clearSakuraStatusTimer();
     window.removeEventListener('storage', this.handleStorage);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
     document.title = this.baseDocTitle;
   }
 }

@@ -12,10 +12,18 @@ export function buildWallpaperFilename(biome = 'pond', date = new Date()) {
 }
 
 function readAtmosphereTokens(rootEl = document.documentElement) {
-  const styles = typeof getComputedStyle === 'function' ? getComputedStyle(rootEl) : null;
+  const targetEl =
+    rootEl === document.documentElement && typeof document !== 'undefined' && document.body
+      ? document.body
+      : rootEl;
+  const styles = typeof getComputedStyle === 'function' ? getComputedStyle(targetEl) : null;
+  const rootStyles =
+    targetEl !== rootEl && typeof getComputedStyle === 'function' ? getComputedStyle(rootEl) : null;
   const read = (prop, fallback) => {
     const val = styles ? styles.getPropertyValue(prop).trim() : '';
-    return val || fallback;
+    if (val) return val;
+    const rootVal = rootStyles ? rootStyles.getPropertyValue(prop).trim() : '';
+    return rootVal || fallback;
   };
   return {
     bgBase: read('--bg-base', '#05080f'),

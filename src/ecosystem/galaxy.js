@@ -18,6 +18,57 @@ const FILL_LEVELS = [
 const TANGENT_CHARS = ['-', '=', '/', '|', '\\', '~'];
 const STAR_CHARS = ['·', '.', '*', '+'];
 const STAR_COLORS = ['starCool', 'starCool', 'starBlue', 'starWarm', 'galaxyStarBlue'];
+const BURST_PALETTE = ['galaxyCore', 'galaxyCyan', 'galaxyPinkBright', 'galaxyGold', 'galaxyViolet'];
+
+const LUT_SIZE = 256;
+const POW_175_LUT = new Float32Array(LUT_SIZE + 1);
+const POW_215_LUT = new Float32Array(LUT_SIZE + 1);
+const EXP_BULGE_LUT = new Float32Array(LUT_SIZE + 1);
+const EXP_HAZE_LUT = new Float32Array(LUT_SIZE + 1);
+for (let i = 0; i <= LUT_SIZE; i++) {
+  const x = i / LUT_SIZE;
+  POW_175_LUT[i] = Math.pow(x, 1.75);
+  POW_215_LUT[i] = Math.pow(x, 2.15);
+  const rSq = x * 2.12;
+  EXP_BULGE_LUT[i] = Math.exp(-rSq * 5.2) * 0.48;
+  EXP_HAZE_LUT[i] = Math.exp(-rSq * 1.45) * 0.30;
+}
+const INV_MAX_RSQ_LUT = LUT_SIZE / 2.12;
+
+function createOffscreen(w, h) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(w, h);
+  }
+  const el = document.createElement('canvas');
+  el.width = w;
+  el.height = h;
+  return el;
+}
+
+function makeRadialSprite(size, stops) {
+  const c = createOffscreen(size, size);
+  const gctx = c.getContext('2d');
+  const half = size * 0.5;
+  const grad = gctx.createRadialGradient(half, half, 1, half, half, half);
+  for (let i = 0; i < stops.length; i++) {
+    grad.addColorStop(stops[i][0], stops[i][1]);
+  }
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, size, size);
+  return c;
+}
+
+let HERO_STAR_HALO_SPRITE = null;
+function getHeroStarHaloSprite() {
+  if (!HERO_STAR_HALO_SPRITE) {
+    HERO_STAR_HALO_SPRITE = makeRadialSprite(96, [
+      [0, 'rgba(255, 254, 242, 0.22)'],
+      [0.45, 'rgba(125, 211, 252, 0.08)'],
+      [1, 'rgba(0, 0, 0, 0)']
+    ]);
+  }
+  return HERO_STAR_HALO_SPRITE;
+}
 
 function seededRand(seed) {
   const x = Math.sin(seed * 91.3458 + 17.13) * 47453.5453;
@@ -30,12 +81,11 @@ function smoothstep(edge0, edge1, x) {
 }
 
 function getTangentCharIndex(tx, ty) {
-  const ang = Math.atan2(ty, tx);
-  const absX = Math.abs(Math.cos(ang));
-  const absY = Math.abs(Math.sin(ang));
-  if (absX > 0.86) return 0; // '-'
-  if (absY > 0.86) return 3; // '|'
-  return Math.cos(ang) * Math.sin(ang) >= 0 ? 4 : 2; // '\' or '/'
+  const ax = Math.abs(tx);
+  const ay = Math.abs(ty);
+  if (ax > ay * 1.685) return 0; // '-'
+  if (ay > ax * 1.685) return 3; // '|'
+  return tx * ty >= 0 ? 4 : 2; // '\' or '/'
 }
 
 export class GalaxyLayer {
@@ -69,6 +119,29 @@ export class GalaxyLayer {
     this._deepDpr = 0;
     this._deepEco = null;
     this._deepGlyphStyle = '';
+
+    // Offscreen cache for the slowly rotating ASCII spiral disk (updated at ~25 Hz)
+    this._diskCanvas = null;
+    this._diskW = 0;
+    this._diskH = 0;
+    this._diskDpr = 0;
+    this._diskEco = null;
+    this._diskGlyphStyle = '';
+    this._diskGlow = null;
+    this._diskLastTime = -999;
+    this._diskLastSpin = -999;
+    this._diskLastPtrX = -999;
+    this._diskLastPtrY = -999;
+    this._diskLastFlare = -999;
+    this._diskLastBloom = null;
+
+    this._nebulaSprites = null;
+    this._nebulaBloomSprites = null;
+    this._atlasIdxRef = null;
+    this._cFill = null;
+    this._cTangent = null;
+    this._cDust = null;
+    this._colIdx = null;
 
     this.spinAngle = 0.45;
     this.pointerX = 0;
@@ -130,11 +203,27 @@ export class GalaxyLayer {
     this.targetPointerY = clamp((y / Math.max(1, this.height) - 0.5) * 2, -1, 1);
   }
 
+  disposeCaches() {
+    if (this._deepCanvas) {
+      this._deepCanvas.width = 0;
+      this._deepCanvas.height = 0;
+      this._deepCanvas = null;
+      this._deepW = 0;
+    }
+    if (this._diskCanvas) {
+      this._diskCanvas.width = 0;
+      this._diskCanvas.height = 0;
+      this._diskCanvas = null;
+      this._diskW = 0;
+    }
+  }
+
   resize(width, height) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this._deepW = 0;
-    this.buildCosmos();
+    this._diskW = 0;
+    this.buildCosmos(true);
   }
 
   buildGalaxyGrid() {
@@ -145,7 +234,7 @@ export class GalaxyLayer {
     this.radius = Math.max(180, Math.min(w * 0.48, h * 0.62));
 
     const areaRatio = (w * h) / (1280 * 800);
-    const cellScale = clamp(Math.sqrt(Math.max(0.45, areaRatio)), 0.88, 1.65);
+    const cellScale = clamp(Math.sqrt(Math.max(0.45, areaRatio)), 0.88, 2.25);
     const stepX = (CELL_W * cellScale) / GRID_RES;
     const stepY = (CELL_H * cellScale) / GRID_RES;
     this.glyphScale = (0.94 * Math.pow(cellScale, 0.68)) / 1.38;
@@ -155,53 +244,67 @@ export class GalaxyLayer {
     const halfCols = Math.ceil(maxReachX / stepX);
     const halfRows = Math.ceil(maxReachY / stepY);
     const invR = 1 / Math.max(1, this.radius);
+    const invReachX = 1 / Math.max(1, maxReachX);
+    const invReachY = 1 / Math.max(1, maxReachY);
 
-    const xArr = [];
-    const yArr = [];
-    const sxArr = [];
-    const syArr = [];
-    const hashArr = [];
-    const oddArr = [];
-    const fadeArr = [];
+    let total = 0;
+    for (let row = -halfRows; row <= halfRows; row++) {
+      const py = this.centerY + row * stepY;
+      if (py < -stepY || py > h + stepY) continue;
+      const dyNorm = (py - this.centerY) * invReachY;
+      const dyNormSq = dyNorm * dyNorm;
+      for (let col = -halfCols; col <= halfCols; col++) {
+        const px = this.centerX + col * stepX;
+        if (px < -stepX || px > w + stepX) continue;
+        const dxNorm = (px - this.centerX) * invReachX;
+        const normEll = dxNorm * dxNorm + dyNormSq;
+        if (normEll > 1.03) continue;
+        if (smoothstep(1.02, 0.72, Math.sqrt(normEll)) <= 0.005) continue;
+        total++;
+      }
+    }
 
+    this.cellCount = total;
+    this.candX = new Float32Array(total);
+    this.candY = new Float32Array(total);
+    this.candSx = new Float32Array(total);
+    this.candSy = new Float32Array(total);
+    this.candHash = new Uint8Array(total);
+    this.candOdd = new Uint8Array(total);
+    this.candEdgeFade = new Float32Array(total);
+
+    let idx = 0;
     for (let row = -halfRows; row <= halfRows; row++) {
       const py = this.centerY + row * stepY;
       if (py < -stepY || py > h + stepY) continue;
       const dy = py - this.centerY;
+      const dyNorm = dy * invReachY;
+      const dyNormSq = dyNorm * dyNorm;
+      const syVal = dy * invR;
 
       for (let col = -halfCols; col <= halfCols; col++) {
         const px = this.centerX + col * stepX;
         if (px < -stepX || px > w + stepX) continue;
         const dx = px - this.centerX;
-
-        const normEll = (dx / maxReachX) * (dx / maxReachX) + (dy / maxReachY) * (dy / maxReachY);
+        const dxNorm = dx * invReachX;
+        const normEll = dxNorm * dxNorm + dyNormSq;
         if (normEll > 1.03) continue;
-
         const edgeFade = smoothstep(1.02, 0.72, Math.sqrt(normEll));
         if (edgeFade <= 0.005) continue;
 
-        const hash = Math.abs((col * 73856093) ^ (row * 19349663)) % 12;
-        xArr.push(px);
-        yArr.push(py);
-        sxArr.push(dx * invR);
-        syArr.push(dy * invR);
-        hashArr.push(hash);
-        oddArr.push((col + row) & 1);
-        fadeArr.push(edgeFade);
+        this.candX[idx] = px;
+        this.candY[idx] = py;
+        this.candSx[idx] = dx * invR;
+        this.candSy[idx] = syVal;
+        this.candHash[idx] = Math.abs((col * 73856093) ^ (row * 19349663)) % 12;
+        this.candOdd[idx] = (col + row) & 1;
+        this.candEdgeFade[idx] = edgeFade;
+        idx++;
       }
     }
-
-    this.cellCount = xArr.length;
-    this.candX = Float32Array.from(xArr);
-    this.candY = Float32Array.from(yArr);
-    this.candSx = Float32Array.from(sxArr);
-    this.candSy = Float32Array.from(syArr);
-    this.candHash = Uint8Array.from(hashArr);
-    this.candOdd = Uint8Array.from(oddArr);
-    this.candEdgeFade = Float32Array.from(fadeArr);
   }
 
-  buildCosmos() {
+  buildCosmos(isResize = false) {
     const w = this.width;
     const h = this.height;
     this.buildGalaxyGrid();
@@ -240,6 +343,10 @@ export class GalaxyLayer {
       size: a.size,
       phase: a.phase
     }));
+
+    if (isResize && this.haloStars.length > 0 && this.nebulaKnots.length > 0) {
+      return;
+    }
 
     // 3. 3D spherical bulge + globular halo stars orbiting above/below the tilted disk
     this.haloStars = new Array(HALO_STAR_COUNT);
@@ -311,7 +418,7 @@ export class GalaxyLayer {
   }
 
   ensureDeepFieldCache(atlas, ecoActive) {
-    const dpr = atlas.dpr || 1;
+    const dpr = Math.min(atlas.dpr || 1, 1.0);
     const style = atlas.glyphStyle || 'classic';
     const w = this.width;
     const h = this.height;
@@ -330,13 +437,7 @@ export class GalaxyLayer {
     const pxH = Math.max(1, Math.ceil(h * dpr));
     let cache = this._deepCanvas;
     if (!cache || cache.width !== pxW || cache.height !== pxH) {
-      if (typeof OffscreenCanvas !== 'undefined') {
-        cache = new OffscreenCanvas(pxW, pxH);
-      } else {
-        cache = document.createElement('canvas');
-        cache.width = pxW;
-        cache.height = pxH;
-      }
+      cache = createOffscreen(pxW, pxH);
     }
 
     const dctx = cache.getContext('2d');
@@ -358,7 +459,7 @@ export class GalaxyLayer {
       g.addColorStop(0.55, cc.c1);
       g.addColorStop(1, 'rgba(0, 0, 0, 0)');
       dctx.fillStyle = g;
-      dctx.fillRect(0, 0, w, h);
+      dctx.fillRect(cc.x - cc.rad, cc.y - cc.rad, cc.rad * 2, cc.rad * 2);
     }
 
     // 2. Companion elliptical dwarf galaxy (M110-style) in upper-left quadrant
@@ -472,7 +573,6 @@ export class GalaxyLayer {
 
   triggerPulse(x, y, count = 22) {
     this.flare = Math.min(1.4, this.flare + 0.62);
-    const palette = ['galaxyCore', 'galaxyCyan', 'galaxyPinkBright', 'galaxyGold', 'galaxyViolet'];
     for (let i = 0; i < count; i++) {
       const p = this.burstPool.acquire(true);
       if (!p) break;
@@ -486,7 +586,7 @@ export class GalaxyLayer {
       p.age = 0;
       p.life = randRange(0.85, 1.65);
       p.char = i % 3 === 0 ? '✦' : i % 2 === 0 ? '*' : '+';
-      p.colorKey = palette[i % palette.length];
+      p.colorKey = BURST_PALETTE[i % BURST_PALETTE.length];
       p.scale = randRange(0.74, 1.08);
     }
     this.spawnComet(x, y);
@@ -561,22 +661,58 @@ export class GalaxyLayer {
     }
   }
 
+  ensureNebulaSprites() {
+    if (this._nebulaSprites) return;
+    const n = this.nebulaKnots.length;
+    this._nebulaSprites = new Array(n);
+    this._nebulaBloomSprites = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = this.nebulaKnots[i];
+      this._nebulaSprites[i] = makeRadialSprite(64, [
+        [0, k.rgba],
+        [1, 'rgba(0, 0, 0, 0)']
+      ]);
+      this._nebulaBloomSprites[i] = makeRadialSprite(64, [
+        [0, k.bloomRgba],
+        [1, 'rgba(0, 0, 0, 0)']
+      ]);
+    }
+  }
+
+  ensureAtlasIndices(atlas) {
+    if (this._atlasIdxRef === atlas) return;
+    this._atlasIdxRef = atlas;
+    this._cFill = FILL_LEVELS.map((row) => Int16Array.from(row, (ch) => atlas.charIndex[ch]));
+    this._cTangent = Int16Array.from(TANGENT_CHARS, (ch) => atlas.charIndex[ch]);
+    this._cDust = Int16Array.from(['~', ':', '.'], (ch) => atlas.charIndex[ch]);
+    this._colIdx = {
+      core: atlas.colorIndex.galaxyCore,
+      gold: atlas.colorIndex.galaxyGold,
+      amber: atlas.colorIndex.galaxyAmber,
+      rose: atlas.colorIndex.galaxyRose,
+      magenta: atlas.colorIndex.galaxyMagenta,
+      violet: atlas.colorIndex.galaxyViolet,
+      indigo: atlas.colorIndex.galaxyIndigo,
+      blue: atlas.colorIndex.galaxyBlue,
+      cyan: atlas.colorIndex.galaxyCyan,
+      dust: atlas.colorIndex.galaxyDust,
+      deepBlue: atlas.colorIndex.galaxyDeepBlue,
+      dustDark: atlas.colorIndex.galaxyDustDark,
+      pinkBright: atlas.colorIndex.galaxyPinkBright,
+      starBlue: atlas.colorIndex.galaxyStarBlue
+    };
+  }
+
   renderHeroStar(ctx, atlas, star, time, ecoActive) {
     const twinkle = 0.76 + 0.24 * Math.sin(time * 2.4 + star.phase);
     const x = star.x;
     const y = star.y;
-    const armLen = star.size;
+    const armLen = ecoActive ? Math.max(2, star.size - 1) : star.size;
+    const haloRad = star.size * 11;
 
-    // Soft diffraction halo
-    const grad = ctx.createRadialGradient(x, y, 1, x, y, armLen * 11);
-    grad.addColorStop(0, `rgba(255, 254, 242, ${0.22 * twinkle})`);
-    grad.addColorStop(0.45, `rgba(125, 211, 252, ${0.08 * twinkle})`);
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(x, y, armLen * 11, 0, Math.PI * 2);
-    ctx.fill();
+    // Pre-baked radial diffraction halo (zero per-frame gradient or rgba string allocation)
+    ctx.globalAlpha = twinkle;
+    ctx.drawImage(getHeroStarHaloSprite(), x - haloRad, y - haloRad, haloRad * 2, haloRad * 2);
 
     // 4-point JWST optical diffraction spikes
     for (let k = 1; k <= armLen; k++) {
@@ -594,74 +730,7 @@ export class GalaxyLayer {
     atlas.drawGlyph(ctx, '✦', 'galaxyCore', !ecoActive, x, y, 0.92);
   }
 
-  render(ctx, atlas, time, _solarPhase, ecoActive = false) {
-    const w = this.width;
-    const h = this.height;
-    const cx = this.centerX;
-    const cy = this.centerY;
-    const R = this.radius;
-    const bloomActive = this.bloomTimer > 0;
-    const bloomBoost = bloomActive ? 1.24 : 1.0;
-
-    // 1. Cached deep cosmos background (corner nebulae + companion dwarf & edge-on galaxies)
-    const deepField = this.ensureDeepFieldCache(atlas, ecoActive);
-    ctx.globalAlpha = 1;
-    ctx.drawImage(deepField, 0, 0, w, h);
-
-    // 2. Twinkling deep-space stars
-    const bgStep = ecoActive ? 2 : 1;
-    for (let i = 0; i < this.bgStars.length; i += bgStep) {
-      const s = this.bgStars[i];
-      const twinkle = 0.58 + 0.42 * Math.sin(time * s.speed + s.phase);
-      ctx.globalAlpha = s.baseAlpha * twinkle;
-      atlas.drawGlyph(ctx, s.char, s.colorKey, false, s.x, s.y, s.scale);
-    }
-
-    // 3. 3D Orthonormal Disk Orientation Basis (tilted + subtle precession + pointer parallax)
-    const tiltX = 0.94 + Math.sin(time * 0.14) * 0.045 + this.pointerY * 0.12;
-    const rollZ = -0.28 + Math.cos(time * 0.10) * 0.035 + this.pointerX * 0.09;
-    const cosTilt = Math.cos(tiltX);
-    const sinTilt = Math.sin(tiltX);
-    const cosRoll = Math.cos(rollZ);
-    const sinRoll = Math.sin(rollZ);
-
-    const ux = cosRoll;
-    const uy = sinRoll;
-    const vx = -sinRoll * cosTilt;
-    const vy = cosRoll * cosTilt;
-    const vz = sinTilt;
-    const nx = sinRoll * sinTilt;
-    const ny = -cosRoll * sinTilt;
-    const nz = cosTilt;
-    const camNz = CAM_DIST * nz;
-
-    // 4. Rotating 3D volumetric nebula clouds projected behind the ASCII galaxy field
-    // Co-rotate in the same trailing (-spinAngle) direction as the spiral arms
-    ctx.globalAlpha = 1;
-    for (let i = 0; i < this.nebulaKnots.length; i++) {
-      const k = this.nebulaKnots[i];
-      const ang = k.angle - this.spinAngle;
-      const lx = Math.cos(ang) * k.rNorm;
-      const ly = Math.sin(ang) * k.rNorm;
-      const px = lx * ux + ly * vx + k.z * nx;
-      const py = lx * uy + ly * vy + k.z * ny;
-      const pz = ly * vz + k.z * nz;
-      const persp = CAM_DIST / Math.max(0.8, CAM_DIST - pz);
-
-      const sx = cx + px * R * persp;
-      const sy = cy + py * R * persp;
-      const rad = k.radius * R * persp * (1 + this.flare * 0.14);
-
-      const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, rad);
-      g.addColorStop(0, bloomActive ? k.bloomRgba : k.rgba);
-      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 5. Continuous 3D Ray-Plane ASCII Spiral Galaxy & Nebula Shader Grid
+  renderDiskLayer(dctx, atlas, ux, uy, vx, vy, vz, nx, ny, camNz, bloomBoost, ecoActive) {
     const candX = this.candX;
     const candY = this.candY;
     const candSx = this.candSx;
@@ -678,7 +747,27 @@ export class GalaxyLayer {
         ? smoothstep(0.0, 0.12, waveR) * smoothstep(1.22, 0.62, waveR)
         : 0;
     const flare = this.flare;
+    const cosBar = Math.cos(spin - 0.35);
+    const sinBar = Math.sin(spin - 0.35);
+    const spin105 = spin * 1.05 + 1.15;
+    const spin14 = spin * 1.4;
+    const spin20 = spin * 2.0;
+    const spin22 = spin * 2.2;
+    const lumGain = bloomBoost * (1 + flare * 0.16);
+    const useFast = !atlas.hasCustomDrawGlyph();
+    let cFill;
+    let cTangent;
+    let cDust;
+    let col;
+    if (useFast) {
+      this.ensureAtlasIndices(atlas);
+      cFill = this._cFill;
+      cTangent = this._cTangent;
+      cDust = this._cDust;
+      col = this._colIdx;
+    }
 
+    let lastAlpha = -1;
     for (let i = 0; i < count; i++) {
       if (ecoActive && candOdd[i]) continue;
 
@@ -701,49 +790,59 @@ export class GalaxyLayer {
 
       const theta = Math.atan2(gy, gx);
       const logR = Math.log(r + 0.16);
+      const rSqIdx = (rSq * INV_MAX_RSQ_LUT + 0.5) | 0;
 
-      // Barred inner galactic bulge co-rotating in the trailing (-spin) direction
-      const barAngle = theta + spin - 0.35;
-      const barDist = Math.hypot(
-        r * Math.cos(barAngle) * 0.80,
-        r * Math.sin(barAngle) * 1.42
-      );
-      const coreBulge = Math.exp(-barDist * barDist * 30.0) * 0.92 + Math.exp(-rSq * 5.2) * 0.48;
+      // Barred inner galactic bulge via direct 2D rotation of (gx, gy) — zero trig/hypot
+      const rxBar = (gx * cosBar - gy * sinBar) * 0.80;
+      const ryBar = (gx * sinBar + gy * cosBar) * 1.42;
+      const barDistSq = rxBar * rxBar + ryBar * ryBar;
+      const coreBulge = (barDistSq < 0.35 ? Math.exp(-barDistSq * 30.0) * 0.92 : 0) + EXP_BULGE_LUT[rSqIdx];
 
-      // Physically accurate TRAILING logarithmic spiral arms:
-      // Crest obeys theta(r, t) = 3.25 * ln(r + 0.16) - spin -> outer tips trail behind -theta rotation
       const armPhase = 2.0 * (theta - 3.25 * logR + spin);
-      const subPhase = 4.0 * (theta - 3.55 * logR + spin * 1.05 + 1.15);
+      const subPhase = 4.0 * (theta - 3.55 * logR + spin105);
       const filNoise =
         0.5 +
-        0.28 * Math.sin(armPhase * 2.0 + r * 9.5 + spin * 1.4) +
-        0.22 * Math.cos(theta * 5.0 - logR * 11.0 + spin * 2.0);
+        0.28 * Math.sin(armPhase * 2.0 + r * 9.5 + spin14) +
+        0.22 * Math.cos(theta * 5.0 - logR * 11.0 + spin20);
 
-      const primaryArm = Math.pow(0.5 + 0.5 * Math.cos(armPhase + filNoise * 0.52), 1.75);
-      const secondarySpur = Math.pow(0.5 + 0.5 * Math.cos(subPhase - filNoise * 0.38), 2.15) * 0.52;
+      const p1 = 0.5 + 0.5 * Math.cos(armPhase + filNoise * 0.52);
+      const primaryArm = POW_175_LUT[(p1 * LUT_SIZE + 0.5) | 0];
+      const p2 = 0.5 + 0.5 * Math.cos(subPhase - filNoise * 0.38);
+      const secondarySpur = POW_215_LUT[(p2 * LUT_SIZE + 0.5) | 0] * 0.52;
 
-      // Sculptural dark cosmic dust lane hugging the inner concave edge of each trailing spiral arm
-      const dustPhase = armPhase - 0.68 + filNoise * 0.28;
-      const dustRidge = Math.pow(0.5 + 0.5 * Math.cos(dustPhase), 6.0) * smoothstep(0.18, 0.36, r) * smoothstep(1.06, 0.52, r);
-      const isDarkDust = dustRidge > 0.38 && coreBulge < 0.44;
+      let dustRidge = 0;
+      let isDarkDust = false;
+      if (r > 0.18 && r < 1.06 && coreBulge < 0.44) {
+        const dc = 0.5 + 0.5 * Math.cos(armPhase - 0.68 + filNoise * 0.28);
+        const dc2 = dc * dc;
+        dustRidge = dc2 * dc2 * dc2 * smoothstep(0.18, 0.36, r) * smoothstep(1.06, 0.52, r);
+        isDarkDust = dustRidge > 0.38;
+      }
 
-      // H-II ionized pink/magenta star-forming nebula nurseries along leading arm crests
-      const clump =
-        0.5 +
-        0.30 * Math.sin(theta * 7.0 - logR * 15.0 + spin * 2.2) +
-        0.20 * Math.cos(theta * 11.0 + r * 14.0 - spin);
-      const h2Knot =
-        primaryArm *
-        smoothstep(0.18, 0.34, r) *
-        smoothstep(0.98, 0.42, r) *
-        smoothstep(0.52, 0.88, clump);
+      let h2Knot = 0;
+      if (r > 0.18 && r < 0.98 && primaryArm > 0.22) {
+        const clump =
+          0.5 +
+          0.30 * Math.sin(theta * 7.0 - logR * 15.0 + spin22) +
+          0.20 * Math.cos(theta * 11.0 + r * 14.0 - spin);
+        if (clump > 0.52) {
+          h2Knot =
+            primaryArm *
+            smoothstep(0.18, 0.34, r) *
+            smoothstep(0.98, 0.42, r) *
+            smoothstep(0.52, 0.88, clump);
+        }
+      }
 
-      // Ambient ionized disk haze + smooth supernova shockwave (fully attenuated by radial & edge fades!)
-      const diskHaze = Math.exp(-rSq * 1.45) * 0.30;
-      const shockRing =
-        waveEnv > 0.005
-          ? Math.exp(-Math.pow((r - waveR) / 0.095, 2)) * 0.82 * waveEnv
-          : 0;
+      const diskHaze = EXP_HAZE_LUT[rSqIdx];
+      let shockRing = 0;
+      if (waveEnv > 0.005) {
+        const dr = r - waveR;
+        if (dr > -0.36 && dr < 0.36) {
+          const sd = dr / 0.095;
+          shockRing = Math.exp(-(sd * sd)) * 0.82 * waveEnv;
+        }
+      }
 
       const edgeMask = radialFade * candFade[i];
       const shockBoost = shockRing * edgeMask;
@@ -756,73 +855,245 @@ export class GalaxyLayer {
         lum *= 0.32;
       }
 
-      // Depth perspective brightness modulation (near side pops slightly brighter)
       const persp = clamp(1 / t, 0.66, 1.36);
-      lum *= (0.72 + 0.24 * persp) * bloomBoost * (1 + flare * 0.16);
+      lum *= (0.72 + 0.24 * persp) * lumGain;
 
       if (lum < 0.08 && !isDarkDust) continue;
 
-      // Select character from multi-tier density levels or orbital tangent flow strokes
-      const hIdx = candHash[i];
-      let ch;
-      if (isDarkDust) {
-        ch = hIdx % 3 === 0 ? '~' : hIdx % 2 === 0 ? ':' : '.';
-      } else if (lum > 0.66 && r > 0.16 && (hIdx === 1 || hIdx === 6)) {
-        const tx = gy * ux - gx * vx;
-        const ty = gy * uy - gx * vy;
-        ch = TANGENT_CHARS[getTangentCharIndex(tx, ty)];
-      } else {
-        const tier = lum > 0.88 ? 3 : lum > 0.56 ? 2 : lum > 0.28 ? 1 : 0;
-        ch = FILL_LEVELS[tier][hIdx];
-      }
-
-      // Astrophysical color mapping across bulge, dust lanes, H-II knots, cyan arms & violet halo
-      let colorKey;
-      let glow = false;
-      if (shockBoost > 0.40 || lum > 1.14) {
-        colorKey = shockBoost > 0.52 ? 'galaxyCore' : 'galaxyCyan';
-        glow = !ecoActive;
-      } else if (shockBoost > 0.16) {
-        colorKey = waveR < 0.55 ? 'galaxyCyan' : 'galaxyStarBlue';
-        glow = !ecoActive && shockBoost > 0.28;
-      } else if (isDarkDust) {
-        colorKey = dustRidge > 0.58 ? 'galaxyDustDark' : 'galaxyDust';
-      } else if (coreBulge > 0.54) {
-        colorKey = coreBulge > 0.96 ? 'galaxyCore' : coreBulge > 0.72 ? 'galaxyGold' : 'galaxyAmber';
-        glow = !ecoActive && coreBulge > 0.84;
-      } else if (h2Knot > 0.28) {
-        colorKey = h2Knot > 0.52 ? 'galaxyPinkBright' : h2Knot > 0.40 ? 'galaxyRose' : 'galaxyMagenta';
-        glow = !ecoActive && h2Knot > 0.44;
-      } else if (r < 0.36) {
-        colorKey = primaryArm > 0.48 ? 'galaxyGold' : 'galaxyCyan';
-        glow = !ecoActive && lum > 0.76;
-      } else if (r < 0.72) {
-        colorKey =
-          primaryArm > 0.60
-            ? 'galaxyCyan'
-            : primaryArm > 0.36
-              ? 'galaxyStarBlue'
-              : secondarySpur > 0.20
-                ? 'galaxyBlue'
-                : 'galaxyViolet';
-        glow = !ecoActive && primaryArm > 0.72 && lum > 0.64;
-      } else {
-        colorKey =
-          primaryArm > 0.46
-            ? 'galaxyViolet'
-            : lum > 0.24
-              ? 'galaxyIndigo'
-              : 'galaxyDeepBlue';
-        glow = false;
-      }
-
       const maxCoreAlpha = r < 0.24 ? 0.82 : 0.94;
-      ctx.globalAlpha = isDarkDust ? clamp(0.40 * radialFade, 0.08, 0.48) : clamp(lum * 0.86, 0.07, maxCoreAlpha);
-      atlas.drawGlyph(ctx, ch, colorKey, glow, candX[i], candY[i], gScale * clamp(persp, 0.80, 1.18));
+      const alpha = isDarkDust ? clamp(0.40 * radialFade, 0.08, 0.48) : clamp(lum * 0.86, 0.07, maxCoreAlpha);
+      if (Math.abs(alpha - lastAlpha) > 0.04) {
+        dctx.globalAlpha = alpha;
+        lastAlpha = alpha;
+      }
+
+      const hIdx = candHash[i];
+      const drawScale = gScale * clamp(persp, 0.80, 1.18);
+
+      if (useFast) {
+        let chIdx;
+        if (isDarkDust) {
+          chIdx = hIdx % 3 === 0 ? cDust[0] : (hIdx & 1) === 0 ? cDust[1] : cDust[2];
+        } else if (lum > 0.66 && r > 0.16 && (hIdx === 1 || hIdx === 6)) {
+          chIdx = cTangent[getTangentCharIndex(gy * ux - gx * vx, gy * uy - gx * vy)];
+        } else {
+          const tier = lum > 0.88 ? 3 : lum > 0.56 ? 2 : lum > 0.28 ? 1 : 0;
+          chIdx = cFill[tier][hIdx];
+        }
+
+        let rIdx;
+        let glow = false;
+        if (shockBoost > 0.40 || lum > 1.14) {
+          rIdx = shockBoost > 0.52 ? col.core : col.cyan;
+          glow = !ecoActive;
+        } else if (shockBoost > 0.16) {
+          rIdx = waveR < 0.55 ? col.cyan : col.starBlue;
+          glow = !ecoActive && shockBoost > 0.28;
+        } else if (isDarkDust) {
+          rIdx = dustRidge > 0.58 ? col.dustDark : col.dust;
+        } else if (coreBulge > 0.54) {
+          rIdx = coreBulge > 0.96 ? col.core : coreBulge > 0.72 ? col.gold : col.amber;
+          glow = !ecoActive && coreBulge > 0.84;
+        } else if (h2Knot > 0.28) {
+          rIdx = h2Knot > 0.52 ? col.pinkBright : h2Knot > 0.40 ? col.rose : col.magenta;
+          glow = !ecoActive && h2Knot > 0.44;
+        } else if (r < 0.36) {
+          rIdx = primaryArm > 0.48 ? col.gold : col.cyan;
+          glow = !ecoActive && lum > 0.76;
+        } else if (r < 0.72) {
+          rIdx =
+            primaryArm > 0.60
+              ? col.cyan
+              : primaryArm > 0.36
+                ? col.starBlue
+                : secondarySpur > 0.20
+                  ? col.blue
+                  : col.violet;
+          glow = !ecoActive && primaryArm > 0.72 && lum > 0.64;
+        } else {
+          rIdx = primaryArm > 0.46 ? col.violet : lum > 0.24 ? col.indigo : col.deepBlue;
+        }
+
+        atlas.drawGlyphIndexed(dctx, chIdx, rIdx, glow, candX[i], candY[i], drawScale);
+      } else {
+        let ch;
+        if (isDarkDust) {
+          ch = hIdx % 3 === 0 ? '~' : hIdx % 2 === 0 ? ':' : '.';
+        } else if (lum > 0.66 && r > 0.16 && (hIdx === 1 || hIdx === 6)) {
+          ch = TANGENT_CHARS[getTangentCharIndex(gy * ux - gx * vx, gy * uy - gx * vy)];
+        } else {
+          const tier = lum > 0.88 ? 3 : lum > 0.56 ? 2 : lum > 0.28 ? 1 : 0;
+          ch = FILL_LEVELS[tier][hIdx];
+        }
+
+        let colorKey;
+        let glow = false;
+        if (shockBoost > 0.40 || lum > 1.14) {
+          colorKey = shockBoost > 0.52 ? 'galaxyCore' : 'galaxyCyan';
+          glow = !ecoActive;
+        } else if (shockBoost > 0.16) {
+          colorKey = waveR < 0.55 ? 'galaxyCyan' : 'galaxyStarBlue';
+          glow = !ecoActive && shockBoost > 0.28;
+        } else if (isDarkDust) {
+          colorKey = dustRidge > 0.58 ? 'galaxyDustDark' : 'galaxyDust';
+        } else if (coreBulge > 0.54) {
+          colorKey = coreBulge > 0.96 ? 'galaxyCore' : coreBulge > 0.72 ? 'galaxyGold' : 'galaxyAmber';
+          glow = !ecoActive && coreBulge > 0.84;
+        } else if (h2Knot > 0.28) {
+          colorKey = h2Knot > 0.52 ? 'galaxyPinkBright' : h2Knot > 0.40 ? 'galaxyRose' : 'galaxyMagenta';
+          glow = !ecoActive && h2Knot > 0.44;
+        } else if (r < 0.36) {
+          colorKey = primaryArm > 0.48 ? 'galaxyGold' : 'galaxyCyan';
+          glow = !ecoActive && lum > 0.76;
+        } else if (r < 0.72) {
+          colorKey =
+            primaryArm > 0.60
+              ? 'galaxyCyan'
+              : primaryArm > 0.36
+                ? 'galaxyStarBlue'
+                : secondarySpur > 0.20
+                  ? 'galaxyBlue'
+                  : 'galaxyViolet';
+          glow = !ecoActive && primaryArm > 0.72 && lum > 0.64;
+        } else {
+          colorKey =
+            primaryArm > 0.46
+              ? 'galaxyViolet'
+              : lum > 0.24
+                ? 'galaxyIndigo'
+                : 'galaxyDeepBlue';
+        }
+        atlas.drawGlyph(dctx, ch, colorKey, glow, candX[i], candY[i], drawScale);
+      }
+    }
+    dctx.globalAlpha = 1;
+  }
+
+  render(ctx, atlas, time, _solarPhase, ecoActive = false) {
+    const w = this.width;
+    const h = this.height;
+    const cx = this.centerX;
+    const cy = this.centerY;
+    const R = this.radius;
+    const bloomActive = this.bloomTimer > 0;
+    const bloomBoost = bloomActive ? 1.24 : 1.0;
+
+    // 1. Cached deep cosmos background (corner nebulae + companion dwarf & edge-on galaxies)
+    const deepField = this.ensureDeepFieldCache(atlas, ecoActive);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(deepField, 0, 0, w, h);
+
+    // 2. Twinkling deep-space stars
+    const bgStep = ecoActive ? 2 : 1;
+    let lastStarAlpha = -1;
+    for (let i = 0; i < this.bgStars.length; i += bgStep) {
+      const s = this.bgStars[i];
+      const twinkle = 0.58 + 0.42 * Math.sin(time * s.speed + s.phase);
+      const alpha = s.baseAlpha * twinkle;
+      if (Math.abs(alpha - lastStarAlpha) > 0.04) {
+        ctx.globalAlpha = alpha;
+        lastStarAlpha = alpha;
+      }
+      atlas.drawGlyph(ctx, s.char, s.colorKey, false, s.x, s.y, s.scale);
+    }
+
+    // 3. 3D Orthonormal Disk Orientation Basis (tilted + subtle precession + pointer parallax)
+    const tiltX = 0.94 + Math.sin(time * 0.14) * 0.045 + this.pointerY * 0.12;
+    const rollZ = -0.28 + Math.cos(time * 0.10) * 0.035 + this.pointerX * 0.09;
+    const cosTilt = Math.cos(tiltX);
+    const sinTilt = Math.sin(tiltX);
+    const cosRoll = Math.cos(rollZ);
+    const sinRoll = Math.sin(rollZ);
+
+    const ux = cosRoll;
+    const uy = sinRoll;
+    const vx = -sinRoll * cosTilt;
+    const vy = cosRoll * cosTilt;
+    const vz = sinTilt;
+    const nx = sinRoll * sinTilt;
+    const ny = -cosRoll * sinTilt;
+    const nz = cosTilt;
+    const camNz = CAM_DIST * nz;
+
+    // 4. Rotating 3D volumetric nebula clouds via pre-baked Gaussian sprites (0 gradients/frame)
+    this.ensureNebulaSprites();
+    const nebulaSprites = bloomActive ? this._nebulaBloomSprites : this._nebulaSprites;
+    const nebulaStep = ecoActive ? 2 : 1;
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < this.nebulaKnots.length; i += nebulaStep) {
+      const k = this.nebulaKnots[i];
+      const ang = k.angle - this.spinAngle;
+      const lx = Math.cos(ang) * k.rNorm;
+      const ly = Math.sin(ang) * k.rNorm;
+      const px = lx * ux + ly * vx + k.z * nx;
+      const py = lx * uy + ly * vy + k.z * ny;
+      const pz = ly * vz + k.z * nz;
+      const persp = CAM_DIST / Math.max(0.8, CAM_DIST - pz);
+
+      const sx = cx + px * R * persp;
+      const sy = cy + py * R * persp;
+      const rad = k.radius * R * persp * (1 + this.flare * 0.14);
+      ctx.drawImage(nebulaSprites[i], sx - rad, sy - rad, rad * 2, rad * 2);
+    }
+
+    // 5. Continuous 3D Ray-Plane ASCII Spiral Galaxy & Nebula Shader Grid (cached @ ~18 Hz)
+    const diskDpr = Math.min(atlas.dpr || 1, 1.0);
+    const style = atlas.glyphStyle || 'classic';
+    const glowEnabled = Boolean(atlas.glowEnabled);
+    const diskInterval = ecoActive ? 0.08 : 0.055;
+    const forceDirect = atlas.hasCustomDrawGlyph();
+
+    if (forceDirect) {
+      this.renderDiskLayer(ctx, atlas, ux, uy, vx, vy, vz, nx, ny, camNz, bloomBoost, ecoActive);
+    } else {
+      const needsRedraw =
+        !this._diskCanvas ||
+        this._diskW !== w ||
+        this._diskH !== h ||
+        this._diskDpr !== diskDpr ||
+        this._diskEco !== ecoActive ||
+        this._diskGlyphStyle !== style ||
+        this._diskGlow !== glowEnabled ||
+        this._diskLastBloom !== bloomActive ||
+        this.waveRadius >= 0 ||
+        Math.abs(time - this._diskLastTime) >= diskInterval ||
+        Math.abs(this.spinAngle - this._diskLastSpin) >= 0.008 ||
+        Math.abs(this.pointerX - this._diskLastPtrX) > 0.012 ||
+        Math.abs(this.pointerY - this._diskLastPtrY) > 0.012 ||
+        Math.abs(this.flare - this._diskLastFlare) > 0.04;
+
+      if (needsRedraw) {
+        const pxW = Math.max(1, Math.ceil(w * diskDpr));
+        const pxH = Math.max(1, Math.ceil(h * diskDpr));
+        if (!this._diskCanvas || this._diskCanvas.width !== pxW || this._diskCanvas.height !== pxH) {
+          this._diskCanvas = createOffscreen(pxW, pxH);
+        }
+        const dctx = this._diskCanvas.getContext('2d');
+        dctx.setTransform(diskDpr, 0, 0, diskDpr, 0, 0);
+        dctx.clearRect(0, 0, w, h);
+        this.renderDiskLayer(dctx, atlas, ux, uy, vx, vy, vz, nx, ny, camNz, bloomBoost, ecoActive);
+        this._diskW = w;
+        this._diskH = h;
+        this._diskDpr = diskDpr;
+        this._diskEco = ecoActive;
+        this._diskGlyphStyle = style;
+        this._diskGlow = glowEnabled;
+        this._diskLastTime = time;
+        this._diskLastSpin = this.spinAngle;
+        this._diskLastPtrX = this.pointerX;
+        this._diskLastPtrY = this.pointerY;
+        this._diskLastFlare = this.flare;
+        this._diskLastBloom = bloomActive;
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.drawImage(this._diskCanvas, 0, 0, w, h);
     }
 
     // 6. 3D Halo Stars & Orbiting Globular Clusters co-rotating in trailing (-spin) direction
+    const spin = this.spinAngle;
     const haloStep = ecoActive ? 2 : 1;
+    let lastHaloAlpha = -1;
     for (let i = 0; i < this.haloStars.length; i += haloStep) {
       const hs = this.haloStars[i];
       const ang = hs.angle - spin * (0.55 + hs.orbitRate);
@@ -838,7 +1109,11 @@ export class GalaxyLayer {
       if (sx < -16 || sx > w + 16 || sy < -16 || sy > h + 16) continue;
 
       const twinkle = 0.68 + 0.32 * Math.sin(time * 2.5 + hs.phase);
-      ctx.globalAlpha = clamp(0.76 * twinkle * bloomBoost, 0.12, 0.98);
+      const alpha = clamp(0.76 * twinkle * bloomBoost, 0.12, 0.98);
+      if (Math.abs(alpha - lastHaloAlpha) > 0.04) {
+        ctx.globalAlpha = alpha;
+        lastHaloAlpha = alpha;
+      }
       atlas.drawGlyph(ctx, hs.char, hs.colorKey, hs.glow && !ecoActive, sx, sy, hs.scale * persp);
     }
 
@@ -852,6 +1127,7 @@ export class GalaxyLayer {
     for (let i = 0; i < comets.length; i++) {
       const c = comets[i];
       if (!c.active) continue;
+      if (c.x < -120 || c.x > w + 120 || c.y < -120 || c.y > h + 120) continue;
       const ct = c.age / c.life;
       const fade = ct < 0.16 ? ct / 0.16 : 1 - ct;
       for (let k = 0; k < 6; k++) {
@@ -868,6 +1144,7 @@ export class GalaxyLayer {
     for (let i = 0; i < bursts.length; i++) {
       const b = bursts[i];
       if (!b.active) continue;
+      if (b.x < -20 || b.x > w + 20 || b.y < -20 || b.y > h + 20) continue;
       const bt = b.age / b.life;
       const alpha = (1 - bt) * 0.96;
       if (alpha <= 0.03) continue;

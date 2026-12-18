@@ -296,17 +296,20 @@ const INITIAL_ROWS = 8;
 const FONT_SPEC = '600 12px "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace';
 
 export class GlyphAtlas {
-  constructor(dpr = window.devicePixelRatio || 1, glyphStyle = 'classic') {
+  constructor(dpr = window.devicePixelRatio || 1, glyphStyle = 'classic', initialRows = INITIAL_ROWS) {
     this.dpr = 0;
+    this.invDpr = 1;
     this.cellLogical = LOGICAL_CELL;
     this.cellStepLogical = LOGICAL_CELL;
+    this.halfStepLogical = LOGICAL_CELL * 0.5;
     this.cellPx = 0;
     this.canvas = null;
     this.actx = null;
-    this.rows = INITIAL_ROWS;
+    this.initialRows = Math.max(INITIAL_ROWS, initialRows | 0);
+    this.rows = this.initialRows;
     this.glowEnabled = true;
     this.glyphStyle = GLYPH_STYLES.includes(glyphStyle) ? glyphStyle : 'classic';
-    this.capacity = ATLAS_COLS * INITIAL_ROWS;
+    this.capacity = ATLAS_COLS * this.initialRows;
     this.nextSlot = 0;
 
     // Fast numeric index lookups to avoid string concatenation or object allocation at draw time
@@ -352,9 +355,11 @@ export class GlyphAtlas {
     const cellStepLogical = cellPx / this.dpr;
     this.cellPx = cellPx;
     this.cellStepLogical = cellStepLogical;
+    this.halfStepLogical = cellStepLogical * 0.5;
+    this.invDpr = 1 / this.dpr;
 
-    this.rows = INITIAL_ROWS;
-    this.capacity = ATLAS_COLS * INITIAL_ROWS;
+    this.rows = this.initialRows;
+    this.capacity = ATLAS_COLS * this.initialRows;
     this.nextSlot = 0;
     this.slotLookup.fill(-1);
 
@@ -435,26 +440,56 @@ export class GlyphAtlas {
     this.glowEnabled = Boolean(enabled);
   }
 
+  ensureCapacityFor(minSlots) {
+    if (minSlots <= this.capacity || !this.canvas) return;
+    while (this.capacity < minSlots) {
+      this.growAtlas();
+    }
+  }
+
+  hasCustomDrawGlyph() {
+    return this.drawGlyph !== GlyphAtlas.prototype.drawGlyph;
+  }
+
+  drawGlyphIndexed(ctx, cIdx, rIdx, isGlowing, x, y, scale = 1) {
+    const effectiveGlow = isGlowing && this.glowEnabled;
+    const key = ((rIdx * this.charCount + cIdx) << 1) | (effectiveGlow ? 1 : 0);
+    let slot = this.slotLookup[key];
+    if (slot === -1) {
+      slot = this.rasterizeGlyph(ATLAS_CHARS[cIdx], rIdx, effectiveGlow, key);
+    }
+
+    const cp = this.cellPx;
+    const sx = (slot & 31) * cp;
+    const sy = (slot >> 5) * cp;
+    const size = scale === 1 ? this.cellStepLogical : this.cellStepLogical * scale;
+    const half = scale === 1 ? this.halfStepLogical : size * 0.5;
+    const dx = Math.round((x - half) * this.dpr) * this.invDpr;
+    const dy = Math.round((y - half) * this.dpr) * this.invDpr;
+
+    ctx.drawImage(this.canvas, sx, sy, cp, cp, dx, dy, size, size);
+  }
+
   drawGlyph(ctx, char, colorKey, isGlowing, x, y, scale = 1) {
     const cIdx = this.charIndex[char];
     const rIdx = this.colorIndex[colorKey];
     if (cIdx === undefined || rIdx === undefined) return;
 
-    const effectiveGlow = Boolean(isGlowing && this.glowEnabled);
+    const effectiveGlow = isGlowing && this.glowEnabled;
     const key = ((rIdx * this.charCount + cIdx) << 1) | (effectiveGlow ? 1 : 0);
     let slot = this.slotLookup[key];
     if (slot === -1) {
       slot = this.rasterizeGlyph(char, rIdx, effectiveGlow, key);
     }
 
-    const col = slot & 31;
-    const row = slot >> 5;
     const cp = this.cellPx;
-    const sx = col * cp;
-    const sy = row * cp;
-    const size = this.cellStepLogical * scale;
-    const half = size * 0.5;
+    const sx = (slot & 31) * cp;
+    const sy = (slot >> 5) * cp;
+    const size = scale === 1 ? this.cellStepLogical : this.cellStepLogical * scale;
+    const half = scale === 1 ? this.halfStepLogical : size * 0.5;
+    const dx = Math.round((x - half) * this.dpr) * this.invDpr;
+    const dy = Math.round((y - half) * this.dpr) * this.invDpr;
 
-    ctx.drawImage(this.canvas, sx, sy, cp, cp, x - half, y - half, size, size);
+    ctx.drawImage(this.canvas, sx, sy, cp, cp, dx, dy, size, size);
   }
 }

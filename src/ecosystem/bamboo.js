@@ -9,6 +9,37 @@ const FIREFLY_COUNT = 26;
 
 const LEAF_CHARS = ['/', '\\', '~', "'", ',', '^'];
 const MIST_CHARS = ['~', '·', '.', ':'];
+const POW_LUT_SIZE = 256;
+const POW_165_LUT = new Float32Array(POW_LUT_SIZE + 1);
+for (let i = 0; i <= POW_LUT_SIZE; i++) {
+  POW_165_LUT[i] = Math.pow(i / POW_LUT_SIZE, 1.65);
+}
+
+function createOffscreen(w, h) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(w, h);
+  }
+  const el = document.createElement('canvas');
+  el.width = w;
+  el.height = h;
+  return el;
+}
+
+let LANTERN_HALO_SPRITE = null;
+function getLanternHaloSprite() {
+  if (!LANTERN_HALO_SPRITE) {
+    const c = createOffscreen(128, 128);
+    const gctx = c.getContext('2d');
+    const g = gctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+    g.addColorStop(0, 'rgba(253, 230, 138, 0.26)');
+    g.addColorStop(0.42, 'rgba(251, 191, 36, 0.11)');
+    g.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    gctx.fillStyle = g;
+    gctx.fillRect(0, 0, 128, 128);
+    LANTERN_HALO_SPRITE = c;
+  }
+  return LANTERN_HALO_SPRITE;
+}
 
 function hash01(seed) {
   const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
@@ -26,11 +57,21 @@ export class BambooLayer {
     this.groundY = this.height * 0.84;
 
     this.stalks = [];
+    this.stalksByDepth = [[], [], []];
     this.raindrops = [];
+    this.raindropsByLayer = [[], [], []];
     this.fireflies = [];
     this.mistWisps = [];
     this.stones = [];
     this.lantern = { x: this.width * 0.145, y: this.groundY - 8 };
+
+    this._bgCanvas = null;
+    this._bgW = 0;
+    this._bgH = 0;
+    this._bgBloom = null;
+    this._atlasIdxRef = null;
+    this._bChars = null;
+    this._bCols = null;
 
     this.pointerNormX = 0;
     this.targetPointerNormX = 0;
@@ -89,9 +130,19 @@ export class BambooLayer {
     this.targetPointerNormX = clamp((x / Math.max(1, this.width) - 0.5) * 2, -1, 1);
   }
 
+  disposeCaches() {
+    if (this._bgCanvas) {
+      this._bgCanvas.width = 0;
+      this._bgCanvas.height = 0;
+      this._bgCanvas = null;
+      this._bgW = 0;
+    }
+  }
+
   resize(width, height) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
+    this._bgW = 0;
     this.buildGrove();
   }
 
@@ -111,6 +162,7 @@ export class BambooLayer {
 
     // Build 3 parallax depth planes (0 = far misty canopy, 1 = mid grove, 2 = foreground framing culms)
     this.stalks = [];
+    this.stalksByDepth = [[], [], []];
     const specs = [
       { depth: 0, count: clamp(Math.round(w / 82), 11, 18), widthCols: 1, nodeSpacing: 46, sway: 8, parallax: 6 },
       { depth: 1, count: clamp(Math.round(w / 98), 9, 15), widthCols: 2, nodeSpacing: 60, sway: 14, parallax: 14 },
@@ -123,7 +175,6 @@ export class BambooLayer {
       for (let i = 0; i < sp.count; i++) {
         seed++;
         let nx = (i + 0.25 + hash01(seed) * 0.55) / sp.count;
-        // Foreground & mid culms gently frame left/right flanks so center stage stays readable
         if (sp.depth === 2) {
           const onLeft = i < Math.ceil(sp.count / 2);
           if (onLeft) {
@@ -149,25 +200,37 @@ export class BambooLayer {
               : this.groundY + hash01(seed + 29) * 32;
         const nodeOffset = hash01(seed + 31) * sp.nodeSpacing;
 
-        // Pre-compute lush leaf cluster placements on upper 72% of each culm
+        // Pre-compute lush leaf cluster placements + static frond Y jitter
         const leafClusters = [];
         const clusterCount = sp.depth === 0 ? 4 : sp.depth === 1 ? 5 : 6;
+        const invBaseY = 1 / Math.max(1, baseY);
         for (let c = 0; c < clusterCount; c++) {
           const frac = 0.04 + (c / clusterCount) * 0.62 + hash01(seed * 7 + c * 13) * 0.06;
           const dir = (c + i) % 2 === 0 ? 1 : -1;
           const frondLen = sp.depth === 0 ? 4 : sp.depth === 1 ? 5 : 6;
+          const clPhase = hash01(seed * 11 + c * 19) * Math.PI * 2;
+          const cy = frac * h;
+          const tPow = Math.pow(clamp((baseY - cy) * invBaseY, 0, 1), 1.65);
+          const frondSinY = new Float32Array(frondLen + 1);
+          for (let k = 1; k <= frondLen; k++) {
+            frondSinY[k] = Math.sin(k * 0.7 + clPhase) * 2.2;
+          }
           leafClusters.push({
             yFrac: frac,
+            cy,
+            tPow,
             dir,
             frondLen,
-            phase: hash01(seed * 11 + c * 19) * Math.PI * 2
+            phase: clPhase,
+            frondSinY
           });
         }
 
-        this.stalks.push({
+        const stalkObj = {
           depth: sp.depth,
           baseX,
           baseY,
+          invBaseY,
           lean,
           widthCols: sp.widthCols,
           nodeSpacing: sp.nodeSpacing * (0.88 + hash01(seed + 37) * 0.24),
@@ -177,7 +240,9 @@ export class BambooLayer {
           phase,
           speed,
           leafClusters
-        });
+        };
+        this.stalks.push(stalkObj);
+        this.stalksByDepth[sp.depth].push(stalkObj);
       }
     }
 
@@ -192,25 +257,33 @@ export class BambooLayer {
       });
     }
 
-    // Volumetric mist wisps
+    // Volumetric mist wisps (with precomputed static wave offsets)
     this.mistWisps = [];
     const wispCount = 16;
     for (let i = 0; i < wispCount; i++) {
+      const len = 4 + Math.floor(hash01(i * 37 + 4) * 5);
+      const mPhase = hash01(i * 41 + 5) * Math.PI * 2;
+      const yOffsets = new Float32Array(len);
+      for (let k = 0; k < len; k++) {
+        yOffsets[k] = Math.sin(k * 0.8 + mPhase) * 3;
+      }
       this.mistWisps.push({
         x: hash01(i * 13 + 1) * w,
         y: h * (0.58 + hash01(i * 17 + 2) * 0.36),
         vx: 10 + hash01(i * 29 + 3) * 18,
-        len: 4 + Math.floor(hash01(i * 37 + 4) * 5),
-        phase: hash01(i * 41 + 5) * Math.PI * 2,
-        alpha: 0.12 + hash01(i * 43 + 6) * 0.14
+        len,
+        phase: mPhase,
+        alpha: 0.12 + hash01(i * 43 + 6) * 0.14,
+        yOffsets
       });
     }
 
-    // Raindrops across 3 depth layers
+    // Raindrops grouped across 3 depth layers
     this.raindrops = new Array(RAIN_COUNT);
+    this.raindropsByLayer = [[], [], []];
     for (let i = 0; i < RAIN_COUNT; i++) {
       const layer = i % 3;
-      this.raindrops[i] = {
+      const drop = {
         x: Math.random() * w,
         y: Math.random() * h,
         speed: layer === 2 ? randRange(480, 660) : layer === 1 ? randRange(330, 460) : randRange(210, 310),
@@ -219,6 +292,8 @@ export class BambooLayer {
         char: layer === 2 ? '/' : layer === 1 ? '|' : "'",
         alpha: layer === 2 ? 0.62 : layer === 1 ? 0.40 : 0.22
       };
+      this.raindrops[i] = drop;
+      this.raindropsByLayer[layer].push(drop);
     }
 
     // Misty grove fireflies
@@ -403,22 +478,94 @@ export class BambooLayer {
     }
   }
 
+  ensureBackdropCache(bloomActive) {
+    const w = this.width;
+    const h = this.height;
+    if (this._bgCanvas && this._bgW === w && this._bgH === h && this._bgBloom === bloomActive) {
+      return this._bgCanvas;
+    }
+    const scale = 0.25;
+    const pxW = Math.max(1, Math.ceil(w * scale));
+    const pxH = Math.max(1, Math.ceil(h * scale));
+    if (!this._bgCanvas || this._bgCanvas.width !== pxW || this._bgCanvas.height !== pxH) {
+      this._bgCanvas = createOffscreen(pxW, pxH);
+    }
+    const bctx = this._bgCanvas.getContext('2d');
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.clearRect(0, 0, pxW, pxH);
+    bctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+    const canopyGrad = bctx.createLinearGradient(0, 0, 0, h);
+    canopyGrad.addColorStop(0.0, 'rgba(4, 20, 14, 0.32)');
+    canopyGrad.addColorStop(0.55, 'rgba(8, 32, 23, 0.16)');
+    canopyGrad.addColorStop(0.84, 'rgba(14, 50, 38, 0.38)');
+    canopyGrad.addColorStop(1.0, 'rgba(4, 14, 11, 0.78)');
+    bctx.fillStyle = canopyGrad;
+    bctx.fillRect(0, 0, w, h);
+
+    const beamGrad = bctx.createLinearGradient(w * 0.28, 0, w * 0.62, h * 0.88);
+    beamGrad.addColorStop(0.0, 'rgba(153, 246, 228, 0.08)');
+    beamGrad.addColorStop(0.45, 'rgba(110, 231, 183, 0.04)');
+    beamGrad.addColorStop(1.0, 'rgba(4, 15, 12, 0)');
+    bctx.fillStyle = beamGrad;
+    bctx.fillRect(0, 0, w, h);
+
+    const mistGrad = bctx.createRadialGradient(
+      w * 0.5,
+      this.groundY + 40,
+      20,
+      w * 0.5,
+      this.groundY + 10,
+      Math.max(w * 0.58, h * 0.62)
+    );
+    mistGrad.addColorStop(0, bloomActive ? 'rgba(110, 231, 183, 0.18)' : 'rgba(153, 246, 228, 0.11)');
+    mistGrad.addColorStop(0.45, 'rgba(27, 102, 75, 0.05)');
+    mistGrad.addColorStop(1, 'rgba(4, 15, 12, 0)');
+    bctx.fillStyle = mistGrad;
+    bctx.fillRect(0, 0, w, h);
+
+    this._bgW = w;
+    this._bgH = h;
+    this._bgBloom = bloomActive;
+    return this._bgCanvas;
+  }
+
+  ensureAtlasIndices(atlas) {
+    if (this._atlasIdxRef === atlas) return;
+    this._atlasIdxRef = atlas;
+    const ci = atlas.charIndex;
+    const co = atlas.colorIndex;
+    this._bChars = {
+      eq: ci['='],
+      pipe: ci['|'],
+      dash: ci['-'],
+      colon: ci[':'],
+      hash: ci['#'],
+      slash: ci['/'],
+      bslash: ci['\\'],
+      apos: ci["'"],
+      tilde: ci['~'],
+      caret: ci['^']
+    };
+    this._bCols = {
+      deep: co.bambooDeep,
+      shadow: co.bambooShadow,
+      mid: co.bambooMid,
+      leaf: co.bambooLeaf,
+      bright: co.bambooBright,
+      node: co.bambooNode
+    };
+  }
+
   renderLantern(ctx, atlas, time, bloomActive) {
     const lx = this.lantern.x - this.pointerNormX * 16;
     const ly = this.lantern.y;
     const flicker = 0.86 + 0.14 * Math.sin(time * 3.7) * Math.cos(time * 2.1);
     const haloRadius = (bloomActive ? 148 : 112) * flicker;
 
-    // Warm golden glow halo from stone tōrō lantern
-    const grad = ctx.createRadialGradient(lx, ly - 32, 4, lx, ly - 32, haloRadius);
-    grad.addColorStop(0, `rgba(253, 230, 138, ${(bloomActive ? 0.30 : 0.21) * flicker})`);
-    grad.addColorStop(0.42, `rgba(251, 191, 36, ${(bloomActive ? 0.13 : 0.08) * flicker})`);
-    grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(lx, ly - 32, haloRadius, 0, Math.PI * 2);
-    ctx.fill();
+    // Pre-baked golden glow halo (0 gradients / 0 string allocs per frame)
+    ctx.globalAlpha = (bloomActive ? 1.12 : 0.84) * flicker;
+    ctx.drawImage(getLanternHaloSprite(), lx - haloRadius, ly - 32 - haloRadius, haloRadius * 2, haloRadius * 2);
 
     const sx = this.stepX * 0.96;
     const sy = this.stepY * 0.94;
@@ -455,89 +602,170 @@ export class BambooLayer {
     atlas.drawGlyph(ctx, '_', 'bambooStone', false, lx + sx, ly + sy * 0.3, gs);
   }
 
-  renderStalk(ctx, atlas, stalk, time, ecoActive, bloomActive) {
-    const h = this.height;
-    const sy = this.stepY * (ecoActive ? 1.35 : 1.0);
+  renderStalk(ctx, atlas, stalk, time, ecoActive, bloomActive, useFast) {
+    const sy = this.stepY * (ecoActive ? 1.45 : 1.0);
     const sx = this.stepX * 0.78;
     const gs = this.glyphScale * (stalk.depth === 2 ? 1.02 : stalk.depth === 1 ? 0.88 : 0.74);
 
     // Wind wave + local gust influence
-    const distFromGust = Math.abs(stalk.baseX - this.gustOriginX);
-    const gustWave =
-      this.gustStrength > 0.01
-        ? this.gustStrength * Math.exp(-Math.pow((distFromGust - this.gustAge * 260) / 220, 2))
-        : 0;
+    let gustWave = 0;
+    if (this.gustStrength > 0.01) {
+      const gd = (Math.abs(stalk.baseX - this.gustOriginX) - this.gustAge * 260) / 220;
+      if (gd > -3 && gd < 3) gustWave = this.gustStrength * Math.exp(-(gd * gd));
+    }
     const totalBend =
       stalk.lean +
       Math.sin(time * stalk.speed + stalk.phase) * stalk.swayAmp +
       Math.sin(time * 2.1 + stalk.baseX * 0.012) * (stalk.swayAmp * 0.32) -
       (gustWave + (bloomActive ? 0.28 : 0)) * stalk.swayAmp * 1.45;
 
-    const parallaxShift = -this.pointerNormX * stalk.parallax;
-    const baseX = stalk.baseX + parallaxShift;
+    const baseX = stalk.baseX - this.pointerNormX * stalk.parallax;
     const baseY = stalk.baseY;
-
-    const coreColor =
-      stalk.depth === 2 ? 'bambooLeaf' : stalk.depth === 1 ? 'bambooMid' : 'bambooShadow';
-    const edgeColor =
-      stalk.depth === 2 ? 'bambooMid' : stalk.depth === 1 ? 'bambooShadow' : 'bambooDeep';
-    const nodeColor =
-      stalk.depth === 2 ? 'bambooNode' : stalk.depth === 1 ? 'bambooBright' : 'bambooMid';
+    const invBaseY = stalk.invBaseY;
+    const mistStartY = this.groundY - 40;
+    const halfW = this.width * 0.5;
+    const centerZoneW = this.width * 0.22;
+    const nodeSpacing = stalk.nodeSpacing;
+    const nodeOffset = stalk.nodeOffset;
+    const nodeThresh = sy * 0.92;
     const baseAlpha = stalk.depth === 2 ? 0.86 : stalk.depth === 1 ? 0.62 : 0.36;
 
-    // Draw bamboo culm segments bottom-to-top
-    for (let y = baseY; y >= -sy; y -= sy) {
-      const yFromBase = Math.max(0, baseY - y);
-      const t = clamp(yFromBase / Math.max(1, baseY), 0, 1);
-      const curveX = baseX + totalBend * Math.pow(t, 1.65);
+    const coreColor = stalk.depth === 2 ? 'bambooLeaf' : stalk.depth === 1 ? 'bambooMid' : 'bambooShadow';
+    const edgeColor = stalk.depth === 2 ? 'bambooMid' : stalk.depth === 1 ? 'bambooShadow' : 'bambooDeep';
+    const nodeColor = stalk.depth === 2 ? 'bambooNode' : stalk.depth === 1 ? 'bambooBright' : 'bambooMid';
 
-      // Gentle mist fade at bottom & very top
-      const mistFade = y > this.groundY - 40 ? clamp(1 - (y - (this.groundY - 40)) / 90, 0.25, 1) : 1;
-      const centerBreath =
-        stalk.depth === 0 && Math.abs(curveX - this.width * 0.5) < this.width * 0.22 ? 0.68 : 1;
-      const alpha = baseAlpha * mistFade * centerBreath;
-      if (alpha <= 0.04) continue;
+    let bc, bcol, coreIdx, edgeIdx, nodeIdx;
+    if (useFast) {
+      bc = this._bChars;
+      bcol = this._bCols;
+      coreIdx = stalk.depth === 2 ? bcol.leaf : stalk.depth === 1 ? bcol.mid : bcol.shadow;
+      edgeIdx = stalk.depth === 2 ? bcol.mid : stalk.depth === 1 ? bcol.shadow : bcol.deep;
+      nodeIdx = stalk.depth === 2 ? bcol.node : stalk.depth === 1 ? bcol.bright : bcol.mid;
+    }
 
-      const nodePos = (yFromBase + stalk.nodeOffset) % stalk.nodeSpacing;
-      const isNode = nodePos < sy * 0.92;
+    // Column-batched culm rendering (eliminates 2-3x globalAlpha thrash per vertical segment)
+    const widthCols = stalk.widthCols;
+    const colPasses = widthCols === 1 ? 1 : widthCols === 2 ? 2 : 3;
+    for (let pass = 0; pass < colPasses; pass++) {
+      let xOff = 0;
+      let alphaMult = 1.0;
+      let passChar = '|';
+      let passNodeChar = '=';
+      let passColKey = coreColor;
+      let passCharIdx = useFast ? bc.pipe : 0;
+      let passNodeCharIdx = useFast ? bc.eq : 0;
+      let passColIdx = coreIdx;
 
-      if (stalk.widthCols === 1) {
-        ctx.globalAlpha = alpha;
-        atlas.drawGlyph(ctx, isNode ? '=' : '|', isNode ? nodeColor : coreColor, false, curveX, y, gs);
-      } else if (stalk.widthCols === 2) {
-        ctx.globalAlpha = alpha;
-        atlas.drawGlyph(ctx, isNode ? '=' : '|', isNode ? nodeColor : coreColor, false, curveX - sx * 0.45, y, gs);
-        ctx.globalAlpha = alpha * 0.78;
-        atlas.drawGlyph(ctx, isNode ? '-' : ':', isNode ? nodeColor : edgeColor, false, curveX + sx * 0.45, y, gs);
-      } else {
-        ctx.globalAlpha = alpha * 0.92;
-        atlas.drawGlyph(ctx, isNode ? '=' : '|', isNode ? nodeColor : 'bambooBright', false, curveX - sx * 0.85, y, gs);
-        ctx.globalAlpha = alpha;
-        atlas.drawGlyph(ctx, isNode ? '=' : '#', isNode ? nodeColor : coreColor, false, curveX, y, gs);
-        ctx.globalAlpha = alpha * 0.72;
-        atlas.drawGlyph(ctx, isNode ? '-' : '|', isNode ? nodeColor : edgeColor, false, curveX + sx * 0.85, y, gs);
+      if (widthCols === 2) {
+        if (pass === 0) {
+          xOff = -sx * 0.45;
+        } else {
+          xOff = sx * 0.45;
+          alphaMult = 0.78;
+          passChar = ':';
+          passNodeChar = '-';
+          passColKey = edgeColor;
+          if (useFast) {
+            passCharIdx = bc.colon;
+            passNodeCharIdx = bc.dash;
+            passColIdx = edgeIdx;
+          }
+        }
+      } else if (widthCols === 3) {
+        if (pass === 0) {
+          xOff = -sx * 0.85;
+          alphaMult = 0.92;
+          passColKey = 'bambooBright';
+          if (useFast) passColIdx = bcol.bright;
+        } else if (pass === 1) {
+          passChar = '#';
+          if (useFast) passCharIdx = bc.hash;
+        } else {
+          xOff = sx * 0.85;
+          alphaMult = 0.72;
+          passNodeChar = '-';
+          passColKey = edgeColor;
+          if (useFast) {
+            passNodeCharIdx = bc.dash;
+            passColIdx = edgeIdx;
+          }
+        }
+      }
+
+      let lastAlpha = -1;
+      for (let y = baseY; y >= -sy; y -= sy) {
+        const yFromBase = y < baseY ? baseY - y : 0;
+        const t = clamp(yFromBase * invBaseY, 0, 1);
+        const curveX = baseX + totalBend * POW_165_LUT[(t * POW_LUT_SIZE + 0.5) | 0];
+
+        const mistFade = y > mistStartY ? clamp(1 - (y - mistStartY) / 90, 0.25, 1) : 1;
+        const centerBreath =
+          stalk.depth === 0 && Math.abs(curveX - halfW) < centerZoneW ? 0.68 : 1;
+        const alpha = baseAlpha * alphaMult * mistFade * centerBreath;
+        if (alpha <= 0.04) continue;
+        if (Math.abs(alpha - lastAlpha) > 0.03) {
+          ctx.globalAlpha = alpha;
+          lastAlpha = alpha;
+        }
+
+        const isNode = ((yFromBase + nodeOffset) % nodeSpacing) < nodeThresh;
+        if (useFast) {
+          atlas.drawGlyphIndexed(
+            ctx,
+            isNode ? passNodeCharIdx : passCharIdx,
+            isNode ? nodeIdx : passColIdx,
+            false,
+            curveX + xOff,
+            y,
+            gs
+          );
+        } else {
+          atlas.drawGlyph(
+            ctx,
+            isNode ? passNodeChar : passChar,
+            isNode ? nodeColor : passColKey,
+            false,
+            curveX + xOff,
+            y,
+            gs
+          );
+        }
       }
     }
 
-    // Draw hanging leaf clusters at nodes
+    // Draw hanging leaf clusters at nodes (precomputed tPow & frondSinY)
     const leafColor = stalk.depth === 2 ? 'bambooBright' : stalk.depth === 1 ? 'bambooLeaf' : 'bambooMid';
+    const leafColIdx = useFast ? (stalk.depth === 2 ? bcol.bright : stalk.depth === 1 ? bcol.leaf : bcol.mid) : 0;
     const leafGlow = stalk.depth === 2 && !ecoActive && bloomActive;
+    const leafScale = gs * 0.92;
+    const subLeafScale = gs * 0.8;
+
     for (let c = 0; c < stalk.leafClusters.length; c++) {
       const cl = stalk.leafClusters[c];
-      const cy = cl.yFrac * h;
-      const t = clamp((baseY - cy) / Math.max(1, baseY), 0, 1);
-      const cx = baseX + totalBend * Math.pow(t, 1.65);
+      const cy = cl.cy;
+      const cx = baseX + totalBend * cl.tPow;
       const flutter = Math.sin(time * 2.6 + cl.phase + gustWave * 2.4) * 3.5;
+      const frondSinY = cl.frondSinY;
 
       for (let k = 1; k <= cl.frondLen; k++) {
         const lx = cx + cl.dir * (k * sx * 1.08) + flutter * (k * 0.34);
-        const ly = cy + k * sy * 0.36 + Math.sin(k * 0.7 + cl.phase) * 2.2;
-        const ch = k === 1 ? (cl.dir > 0 ? '\\' : '/') : k === cl.frondLen ? "'" : k % 2 === 0 ? '~' : '^';
+        const ly = cy + k * sy * 0.36 + frondSinY[k];
         ctx.globalAlpha = baseAlpha * (0.96 - k * 0.11);
-        atlas.drawGlyph(ctx, ch, leafColor, leafGlow && k === 2, lx, ly, gs * 0.92);
-        if (k >= 2 && k <= cl.frondLen - 1 && !ecoActive) {
-          ctx.globalAlpha = baseAlpha * (0.62 - k * 0.08);
-          atlas.drawGlyph(ctx, cl.dir > 0 ? '\\' : '/', 'bambooMid', false, lx - cl.dir * sx * 0.35, ly + sy * 0.42, gs * 0.8);
+        if (useFast) {
+          const chIdx =
+            k === 1 ? (cl.dir > 0 ? bc.bslash : bc.slash) : k === cl.frondLen ? bc.apos : (k & 1) === 0 ? bc.tilde : bc.caret;
+          atlas.drawGlyphIndexed(ctx, chIdx, leafColIdx, leafGlow && k === 2, lx, ly, leafScale);
+          if (k >= 2 && k <= cl.frondLen - 1 && !ecoActive) {
+            ctx.globalAlpha = baseAlpha * (0.62 - k * 0.08);
+            atlas.drawGlyphIndexed(ctx, cl.dir > 0 ? bc.bslash : bc.slash, bcol.mid, false, lx - cl.dir * sx * 0.35, ly + sy * 0.42, subLeafScale);
+          }
+        } else {
+          const ch = k === 1 ? (cl.dir > 0 ? '\\' : '/') : k === cl.frondLen ? "'" : k % 2 === 0 ? '~' : '^';
+          atlas.drawGlyph(ctx, ch, leafColor, leafGlow && k === 2, lx, ly, leafScale);
+          if (k >= 2 && k <= cl.frondLen - 1 && !ecoActive) {
+            ctx.globalAlpha = baseAlpha * (0.62 - k * 0.08);
+            atlas.drawGlyph(ctx, cl.dir > 0 ? '\\' : '/', 'bambooMid', false, lx - cl.dir * sx * 0.35, ly + sy * 0.42, subLeafScale);
+          }
         }
       }
     }
@@ -547,48 +775,21 @@ export class BambooLayer {
     const w = this.width;
     const h = this.height;
     const bloomActive = this.bloomTimer > 0;
+    const useFast = !atlas.hasCustomDrawGlyph();
+    if (useFast) this.ensureAtlasIndices(atlas);
 
-    // 1. Soft misty jade twilight canopy & floor haze (seamless full-viewport fill)
-    const canopyGrad = ctx.createLinearGradient(0, 0, 0, h);
-    canopyGrad.addColorStop(0.0, 'rgba(4, 20, 14, 0.32)');
-    canopyGrad.addColorStop(0.55, 'rgba(8, 32, 23, 0.16)');
-    canopyGrad.addColorStop(0.84, 'rgba(14, 50, 38, 0.38)');
-    canopyGrad.addColorStop(1.0, 'rgba(4, 14, 11, 0.78)');
+    // 1. Cached atmospheric backdrop (replaces 3 full-viewport gradients/frame = -6.22M logical px/frame)
     ctx.globalAlpha = 1;
-    ctx.fillStyle = canopyGrad;
-    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(this.ensureBackdropCache(bloomActive), 0, 0, w, h);
 
-    // Soft slanting twilight moonbeam filtering through the misty bamboo canopy
-    const beamGrad = ctx.createLinearGradient(w * 0.28, 0, w * 0.62, h * 0.88);
-    beamGrad.addColorStop(0.0, 'rgba(153, 246, 228, 0.08)');
-    beamGrad.addColorStop(0.45, 'rgba(110, 231, 183, 0.04)');
-    beamGrad.addColorStop(1.0, 'rgba(4, 15, 12, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Seamless mist glow rising from the forest floor (no rectangular clip edge)
-    const mistGrad = ctx.createRadialGradient(
-      w * 0.5,
-      this.groundY + 40,
-      20,
-      w * 0.5,
-      this.groundY + 10,
-      Math.max(w * 0.58, h * 0.62)
-    );
-    mistGrad.addColorStop(0, bloomActive ? 'rgba(110, 231, 183, 0.18)' : 'rgba(153, 246, 228, 0.11)');
-    mistGrad.addColorStop(0.45, 'rgba(27, 102, 75, 0.05)');
-    mistGrad.addColorStop(1, 'rgba(4, 15, 12, 0)');
-    ctx.fillStyle = mistGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // 2. Far bamboo culms + far rain
-    for (let i = 0; i < this.stalks.length; i++) {
-      if (this.stalks[i].depth === 0) {
-        this.renderStalk(ctx, atlas, this.stalks[i], time, ecoActive, bloomActive);
-      }
+    // 2. Far bamboo culms
+    const farStalks = this.stalksByDepth[0];
+    const farStep = ecoActive ? 2 : 1;
+    for (let i = 0; i < farStalks.length; i += farStep) {
+      this.renderStalk(ctx, atlas, farStalks[i], time, ecoActive, bloomActive, useFast);
     }
 
-    // 3. Drifting ground mist wisps
+    // 3. Drifting ground mist wisps (precomputed static wave offsets)
     for (let i = 0; i < this.mistWisps.length; i++) {
       const m = this.mistWisps[i];
       const pulse = 0.65 + 0.35 * Math.sin(time * 0.9 + m.phase);
@@ -601,44 +802,45 @@ export class BambooLayer {
           'bambooMist',
           false,
           m.x + k * this.stepX * 1.5,
-          m.y + Math.sin(k * 0.8 + m.phase) * 3,
+          m.y + m.yOffsets[k],
           this.glyphScale * 0.85
         );
       }
     }
 
     // 4. Mid bamboo culms
-    for (let i = 0; i < this.stalks.length; i++) {
-      if (this.stalks[i].depth === 1) {
-        this.renderStalk(ctx, atlas, this.stalks[i], time, ecoActive, bloomActive);
-      }
+    const midStalks = this.stalksByDepth[1];
+    const midStep = ecoActive ? 2 : 1;
+    for (let i = 0; i < midStalks.length; i += midStep) {
+      this.renderStalk(ctx, atlas, midStalks[i], time, ecoActive, bloomActive, useFast);
     }
 
     // 5. Wet mossy stepping stones & stone tōrō lantern
+    ctx.globalAlpha = 0.42;
     for (let i = 0; i < this.stones.length; i++) {
       const st = this.stones[i];
       const sx = st.x - this.pointerNormX * 12;
-      ctx.globalAlpha = 0.42;
       atlas.drawGlyph(ctx, '(', 'bambooStone', false, sx - st.rx * 0.55, st.y, this.glyphScale * 0.86);
       atlas.drawGlyph(ctx, '_', 'bambooMid', false, sx, st.y, this.glyphScale * 0.92);
       atlas.drawGlyph(ctx, ')', 'bambooStone', false, sx + st.rx * 0.55, st.y, this.glyphScale * 0.86);
     }
     this.renderLantern(ctx, atlas, time, bloomActive);
 
-    // 6. Rain streaks across depth layers
+    // 6. Rain streaks batched by 3 discrete depth layers (3 globalAlpha writes instead of 165)
     const rainStep = ecoActive ? 2 : 1;
-    for (let i = 0; i < this.raindrops.length; i += rainStep) {
-      const r = this.raindrops[i];
-      ctx.globalAlpha = r.alpha * (bloomActive ? 1.18 : 1);
-      atlas.drawGlyph(
-        ctx,
-        r.char,
-        r.layer === 2 ? 'bambooRain' : 'bambooMist',
-        r.layer === 2 && !ecoActive,
-        r.x,
-        r.y,
-        this.glyphScale * (r.layer === 2 ? 0.94 : 0.78)
-      );
+    const bloomAlphaMult = bloomActive ? 1.18 : 1;
+    for (let layer = 0; layer < 3; layer++) {
+      const drops = this.raindropsByLayer[layer];
+      if (!drops.length) continue;
+      const isFront = layer === 2;
+      ctx.globalAlpha = drops[0].alpha * bloomAlphaMult;
+      const colKey = isFront ? 'bambooRain' : 'bambooMist';
+      const glow = isFront && !ecoActive;
+      const rScale = this.glyphScale * (isFront ? 0.94 : 0.78);
+      for (let i = 0; i < drops.length; i += rainStep) {
+        const r = drops[i];
+        atlas.drawGlyph(ctx, r.char, colKey, glow, r.x, r.y, rScale);
+      }
     }
 
     // 7. Ground rain puddles
@@ -659,10 +861,9 @@ export class BambooLayer {
     }
 
     // 8. Foreground bamboo stalks framing the grove
-    for (let i = 0; i < this.stalks.length; i++) {
-      if (this.stalks[i].depth === 2) {
-        this.renderStalk(ctx, atlas, this.stalks[i], time, ecoActive, bloomActive);
-      }
+    const nearStalks = this.stalksByDepth[2];
+    for (let i = 0; i < nearStalks.length; i++) {
+      this.renderStalk(ctx, atlas, nearStalks[i], time, ecoActive, bloomActive, useFast);
     }
 
     // 9. Falling bamboo leaves

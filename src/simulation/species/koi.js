@@ -101,10 +101,21 @@ export class KoiFish extends AquaticCreature {
     this.colorKeys = VARIETY_COLOR_KEYS[variety];
     this.finScale = isButterfly ? 1.45 : 1.0;
     this.patches = createMarkings(variety);
+    for (let i = 0; i < this.patches.length; i++) {
+      const p = this.patches[i];
+      p.invRu = 1 / p.ru;
+      p.invRv = 1 / p.rv;
+    }
     this.ghostTrailTimer = 0;
+    this._framePecFlap = 0;
+    this.buildBodyRadiusLut((t) => this._evalBodyRadiusRaw(t), this.maxTailT, 128);
   }
 
-  bodyRadiusAt(t) {
+  onBeforeRender() {
+    this._framePecFlap = Math.sin(this.swimPhase - 0.9);
+  }
+
+  _evalBodyRadiusRaw(t) {
     if (t < 0 || t > this.maxTailT) return 0;
     if (t < 0.14) {
       const s = t / 0.14;
@@ -122,6 +133,10 @@ export class KoiFish extends AquaticCreature {
     const s = clamp((t - 0.79) / tailSpan, 0, 1);
     const flare = this.isButterfly ? 0.86 : 0.58;
     return this.maxRadius * (0.19 + flare * Math.pow(s, 0.84));
+  }
+
+  bodyRadiusAt(t) {
+    return this.sampleBodyRadiusLut(t);
   }
 
   onAfterUpdate(dt, engine) {
@@ -151,17 +166,19 @@ export class KoiFish extends AquaticCreature {
     if (this.variety === 'asagi') {
       for (let i = 0; i < this.patches.length; i++) {
         const p = this.patches[i];
-        const du = (t - p.u) / p.ru;
-        const dv = (vNorm - p.v) / p.rv;
-        if (du * du + dv * dv < 1 + 0.14 * Math.sin(t * 22 + p.phase)) return 'A';
+        const du = (t - p.u) * p.invRu;
+        const dv = (vNorm - p.v) * p.invRv;
+        const distSq = du * du + dv * dv;
+        if (distSq < 1.15 && distSq < 1 + 0.14 * Math.sin(t * 22 + p.phase)) return 'A';
       }
-      return Math.sin(t * 48) * Math.cos(vNorm * 8.5) > 0.56 && Math.abs(vNorm) < 0.65 ? 'B' : 'base';
+      return Math.abs(vNorm) < 0.65 && Math.sin(t * 48) * Math.cos(vNorm * 8.5) > 0.56 ? 'B' : 'base';
     }
     for (let i = 0; i < this.patches.length; i++) {
       const p = this.patches[i];
-      const du = (t - p.u) / p.ru;
-      const dv = (vNorm - p.v) / p.rv;
-      if (du * du + dv * dv < 1 + 0.18 * Math.sin(t * 20 + vNorm * 5 + p.phase)) return p.type;
+      const du = (t - p.u) * p.invRu;
+      const dv = (vNorm - p.v) * p.invRv;
+      const distSq = du * du + dv * dv;
+      if (distSq < 1.19 && distSq < 1 + 0.18 * Math.sin(t * 20 + vNorm * 5 + p.phase)) return p.type;
     }
     return 'base';
   }
@@ -203,7 +220,7 @@ export class KoiFish extends AquaticCreature {
     }
 
     if (density < 0.15 && bestT > 0.16 && bestT < 0.46) {
-      const flap = Math.sin(this.swimPhase - 0.9);
+      const flap = this._framePecFlap;
       const side = bestSignedDist >= 0 ? 1 : -1;
       const finWave = this.isButterfly ? Math.sin(this.swimPhase * 1.35 - absDist * 0.09) * 0.045 : 0;
       const finCenterT = 0.29 + side * flap * 0.028 + finWave;

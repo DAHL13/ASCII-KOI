@@ -1,12 +1,9 @@
-import { getShortLang } from '../core/i18n.js';
-import {
-  canonicalSiteKey,
-  deriveSiteTitle,
-  formatDisplayUrl,
-  sanitizeHttpUrl
-} from './url-utils.js';
+import { getShortLang, t } from '../core/i18n.js';
+import { sanitizeHttpUrl } from './url-utils.js';
 
 const MAX_FUZZY_LEN = 48;
+const IGNORED_SUBDOMAINS = new Set(['www', 'es', 'en', 'm', 'mobile', 'web', 'open']);
+const DP_SCRATCH = new Int16Array((MAX_FUZZY_LEN + 1) * (MAX_FUZZY_LEN + 1));
 
 function getPopularSites(lang = getShortLang()) {
   const wikiHost = lang === 'en' ? 'en.wikipedia.org' : 'es.wikipedia.org';
@@ -94,8 +91,6 @@ function stripUrlDecorators(str) {
 function buildEntry(raw, source, priorityBonus) {
   const safeUrl = sanitizeHttpUrl(raw && raw.url);
   if (!safeUrl) return null;
-  const key = canonicalSiteKey(safeUrl);
-  if (!key) return null;
 
   let parsed;
   try {
@@ -104,18 +99,34 @@ function buildEntry(raw, source, priorityBonus) {
     return null;
   }
 
-  const title = deriveSiteTitle(safeUrl, raw.title);
+  const hostNorm = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const port = parsed.port ? `:${parsed.port}` : '';
+  const rawPath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+  const key = `${hostNorm}${port}${rawPath.toLowerCase()}${parsed.search}`;
+  if (!key) return null;
+
+  const cleanTitle = typeof raw.title === 'string' ? raw.title.trim().slice(0, 64) : '';
+  let title = cleanTitle;
+  if (!title) {
+    if (!hostNorm) {
+      title = t('stoneDefaultSite');
+    } else {
+      const stem = hostNorm.split('.')[0] || hostNorm;
+      title = stem.charAt(0).toUpperCase() + stem.slice(1);
+    }
+  }
+
   const normTitle = normalizeSearchText(title);
   const collapsedTitle = normTitle.replace(/[^a-z0-9]/g, '');
   const titleWords = normTitle.split(/[^a-z0-9]+/).filter(Boolean);
 
-  const hostNorm = parsed.hostname.toLowerCase().replace(/^www\./, '');
   const hostWithPort = parsed.host.toLowerCase().replace(/^www\./, '');
-  const displayUrl = formatDisplayUrl(safeUrl);
+  const displayHostPort = parsed.host.replace(/^www\./i, '');
+  const displayPath = parsed.pathname === '/' && !parsed.search && !parsed.hash ? '' : parsed.pathname;
+  const displayUrl = `${displayHostPort}${displayPath}${parsed.search}${parsed.hash}`;
   const normDisplayUrl = normalizeSearchText(displayUrl);
 
   const hostLabels = hostNorm.split('.').filter(Boolean);
-  const IGNORED_SUBDOMAINS = new Set(['www', 'es', 'en', 'm', 'mobile', 'web', 'open']);
   const hostStems =
     hostLabels.length > 1
       ? hostLabels
@@ -135,6 +146,19 @@ function buildEntry(raw, source, priorityBonus) {
     ? raw.aliases.map((a) => normalizeSearchText(a)).filter(Boolean)
     : [];
 
+  const fuzzyTargets = [];
+  if (collapsedTitle) fuzzyTargets.push(collapsedTitle);
+  for (let i = 0; i < hostStems.length; i++) {
+    if (hostStems[i]) fuzzyTargets.push(hostStems[i]);
+  }
+  if (hostNorm) fuzzyTargets.push(hostNorm);
+  for (let i = 0; i < titleWords.length; i++) {
+    if (titleWords[i].length >= 3) fuzzyTargets.push(titleWords[i]);
+  }
+  for (let i = 0; i < aliases.length; i++) {
+    if (aliases[i].length >= 4) fuzzyTargets.push(aliases[i]);
+  }
+
   return {
     key,
     title,
@@ -151,6 +175,7 @@ function buildEntry(raw, source, priorityBonus) {
     hostStems,
     pathWords,
     aliases,
+    fuzzyTargets,
     bangPrefix: raw.bangPrefix || ''
   };
 }
@@ -179,6 +204,12 @@ export function buildSiteCatalog(options = {}) {
       if (entry.aliases.length > 0) {
         const merged = new Set([...existing.aliases, ...entry.aliases]);
         existing.aliases = Array.from(merged);
+        for (let i = 0; i < entry.aliases.length; i++) {
+          const a = entry.aliases[i];
+          if (a.length >= 4 && !existing.fuzzyTargets.includes(a)) {
+            existing.fuzzyTargets.push(a);
+          }
+        }
       }
       if (!existing.bangPrefix && entry.bangPrefix) {
         existing.bangPrefix = entry.bangPrefix;
@@ -241,7 +272,7 @@ export function damerauPrefixDistance(q, target, maxDist) {
 
   const m = Math.min(fullTargetLen, n + maxDist);
   const cols = m + 1;
-  const dp = new Int16Array((n + 1) * cols);
+  const dp = DP_SCRATCH;
 
   for (let i = 0; i <= n; i++) dp[i * cols] = i;
   for (let j = 0; j <= m; j++) dp[j] = j;
@@ -335,15 +366,25 @@ function fuzzyScoreToken(q, target) {
   return 0;
 }
 
-export function scoreSiteCandidate(rawQuery, entry) {
+function buildPreparedQuery(rawQuery) {
   const qNorm = normalizeSearchText(rawQuery);
-  if (!qNorm) return 0;
-
-  const qUrl = stripUrlDecorators(qNorm);
+  if (!qNorm) return null;
+  const qUrl = qNorm.replace(/^https?:\/\//, '').replace(/^www\./, '');
   const qCollapsed = qUrl.replace(/[^a-z0-9]/g, '');
   const qWords = qNorm.split(/\s+/).filter(Boolean);
   const isSingleToken = qWords.length === 1;
+  return {
+    qNorm,
+    qUrl,
+    qCollapsed,
+    qWords,
+    isSingleToken,
+    fuzzyQuery: isSingleToken ? qUrl : qCollapsed
+  };
+}
 
+function scorePreparedCandidate(pq, entry) {
+  const { qNorm, qUrl, qCollapsed, qWords, isSingleToken, fuzzyQuery } = pq;
   let best = 0;
 
   // 1. Exact matches
@@ -354,45 +395,47 @@ export function scoreSiteCandidate(rawQuery, entry) {
     qUrl === entry.normDisplayUrl ||
     entry.hostStems.includes(qUrl)
   ) {
-    best = Math.max(best, 1000);
+    best = 1000;
   }
 
   // 2. Prefix matches on title, host, stems, words, or aliases (len >= 2 for alias prefix)
-  if (entry.normTitle.startsWith(qNorm)) {
-    best = Math.max(best, 880 - Math.min(40, entry.normTitle.length - qNorm.length));
-  }
-  if (entry.hostWithPort.startsWith(qUrl) || entry.normDisplayUrl.startsWith(qUrl)) {
-    best = Math.max(best, 870 - Math.min(40, entry.normDisplayUrl.length - qUrl.length));
-  }
-  if (qCollapsed && entry.collapsedTitle.startsWith(qCollapsed)) {
-    best = Math.max(best, 855 - Math.min(40, entry.collapsedTitle.length - qCollapsed.length));
-  }
-
-  for (let i = 0; i < entry.hostStems.length; i++) {
-    const stem = entry.hostStems[i];
-    if (stem.startsWith(qUrl)) {
-      best = Math.max(best, 860 - Math.min(40, stem.length - qUrl.length));
+  if (best < 1000) {
+    if (entry.normTitle.startsWith(qNorm)) {
+      best = Math.max(best, 880 - Math.min(40, entry.normTitle.length - qNorm.length));
     }
-  }
-
-  for (let i = 0; i < entry.titleWords.length; i++) {
-    const word = entry.titleWords[i];
-    if (word.startsWith(qNorm)) {
-      best = Math.max(best, 820 - Math.min(40, word.length - qNorm.length));
+    if (entry.hostWithPort.startsWith(qUrl) || entry.normDisplayUrl.startsWith(qUrl)) {
+      best = Math.max(best, 870 - Math.min(40, entry.normDisplayUrl.length - qUrl.length));
     }
-  }
+    if (qCollapsed && entry.collapsedTitle.startsWith(qCollapsed)) {
+      best = Math.max(best, 855 - Math.min(40, entry.collapsedTitle.length - qCollapsed.length));
+    }
 
-  for (let i = 0; i < entry.aliases.length; i++) {
-    const alias = entry.aliases[i];
-    if (alias === qNorm) {
-      best = Math.max(best, 840);
-    } else if (qNorm.length >= 2 && alias.length >= 3 && alias.startsWith(qNorm)) {
-      best = Math.max(best, 780 - Math.min(30, alias.length - qNorm.length));
+    for (let i = 0; i < entry.hostStems.length; i++) {
+      const stem = entry.hostStems[i];
+      if (stem.startsWith(qUrl)) {
+        best = Math.max(best, 860 - Math.min(40, stem.length - qUrl.length));
+      }
+    }
+
+    for (let i = 0; i < entry.titleWords.length; i++) {
+      const word = entry.titleWords[i];
+      if (word.startsWith(qNorm)) {
+        best = Math.max(best, 820 - Math.min(40, word.length - qNorm.length));
+      }
+    }
+
+    for (let i = 0; i < entry.aliases.length; i++) {
+      const alias = entry.aliases[i];
+      if (alias === qNorm) {
+        best = Math.max(best, 840);
+      } else if (qNorm.length >= 2 && alias.length >= 3 && alias.startsWith(qNorm)) {
+        best = Math.max(best, 780 - Math.min(30, alias.length - qNorm.length));
+      }
     }
   }
 
   // 3. Substring matches (requires >= 2 chars)
-  if (qNorm.length >= 2) {
+  if (best < 730 && qNorm.length >= 2) {
     if (entry.normTitle.includes(qNorm)) {
       best = Math.max(best, 720);
     }
@@ -405,14 +448,15 @@ export function scoreSiteCandidate(rawQuery, entry) {
     for (let i = 0; i < entry.pathWords.length; i++) {
       if (entry.pathWords[i].startsWith(qUrl)) {
         best = Math.max(best, 730);
+        break;
       }
     }
   }
 
   // 4. Subsequence & typo-tolerant Damerau-Levenshtein fuzzy matching
-  if (qWords.length <= 2) {
-    const fuzzyQuery = isSingleToken ? qUrl : qCollapsed;
-    const fuzzyTargets = [
+  // Max possible fuzzy score is 620, so skip completely if exact/prefix/substring already beat it
+  if (best < 620 && qWords.length <= 2) {
+    const fuzzyTargets = entry.fuzzyTargets || [
       entry.collapsedTitle,
       ...entry.hostStems,
       entry.hostNorm,
@@ -440,15 +484,21 @@ export function scoreSiteCandidate(rawQuery, entry) {
   return best + entry.priorityBonus;
 }
 
+export function scoreSiteCandidate(rawQuery, entry) {
+  const pq = buildPreparedQuery(rawQuery);
+  if (!pq) return 0;
+  return scorePreparedCandidate(pq, entry);
+}
+
 export function searchSiteSuggestions(rawQuery, catalog, limit = 6) {
   if (!Array.isArray(catalog) || catalog.length === 0) return [];
-  const qNorm = normalizeSearchText(rawQuery);
-  if (!qNorm || qNorm.startsWith('!')) return [];
+  const pq = buildPreparedQuery(rawQuery);
+  if (!pq || pq.qNorm.startsWith('!')) return [];
 
   const scored = [];
   for (let i = 0; i < catalog.length; i++) {
     const entry = catalog[i];
-    const score = scoreSiteCandidate(qNorm, entry);
+    const score = scorePreparedCandidate(pq, entry);
     if (score > 0) {
       scored.push({ entry, score });
     }

@@ -35,8 +35,6 @@ const FALLBACK_MESSAGES = {
     biomeGroupAquaticMeta: 'Fauna · Clima · Solar',
     biomeGroupPanoramic: 'Cosmos y horizontes',
     biomeGroupPanoramicMeta: 'Escenarios panorámicos',
-    biomeGroupCosmos: 'Cosmos y cielo nocturno',
-    biomeGroupJapan: 'Cultura japonesa',
     spaceControlsAria: 'Controles de espacio profundo',
     workspaceToolsAria: 'Herramientas de vista',
     biomePond: 'Estanque',
@@ -295,10 +293,6 @@ const FALLBACK_MESSAGES = {
     zenWallpaperSaved: 'Wallpaper PNG descargado en alta resolución',
     zenToastPrefix: 'Modo Zen · Pulsa',
     zenToastSuffix: 'o mueve el cursor arriba a la derecha para volver',
-    greetingMorning: 'Buenos días',
-    greetingAfternoon: 'Buenas tardes',
-    greetingEvening: 'Buenas noches',
-    greetingWithName: '$1, $2',
     speciesKoiShort: 'Koi',
     speciesTurtleShort: 'Tortugas',
     speciesWhaleShort: 'T. Ballena',
@@ -348,8 +342,6 @@ const FALLBACK_MESSAGES = {
     biomeGroupAquaticMeta: 'Fauna · Weather · Solar',
     biomeGroupPanoramic: 'Cosmos & horizons',
     biomeGroupPanoramicMeta: 'Panoramic scenes',
-    biomeGroupCosmos: 'Cosmos & night sky',
-    biomeGroupJapan: 'Japanese culture',
     spaceControlsAria: 'Deep space controls',
     workspaceToolsAria: 'View tools',
     biomePond: 'Pond',
@@ -608,10 +600,6 @@ const FALLBACK_MESSAGES = {
     zenWallpaperSaved: 'High-res PNG wallpaper downloaded',
     zenToastPrefix: 'Zen Mode · Press',
     zenToastSuffix: 'or move cursor to top-right to return',
-    greetingMorning: 'Good morning',
-    greetingAfternoon: 'Good afternoon',
-    greetingEvening: 'Good evening',
-    greetingWithName: '$1, $2',
     speciesKoiShort: 'Koi',
     speciesTurtleShort: 'Turtles',
     speciesWhaleShort: 'Whale Shark',
@@ -666,26 +654,33 @@ export function t(key, subs) {
 
 export function applyDomI18n(root = document) {
   if (root === document && document.documentElement) {
-    document.documentElement.lang = getShortLang();
+    const lang = getShortLang();
+    if (document.documentElement.lang !== lang) {
+      document.documentElement.lang = lang;
+    }
   }
 
-  root.querySelectorAll('[data-i18n]').forEach((el) => {
-    const val = t(el.dataset.i18n);
-    if (val) el.textContent = val;
-  });
-
-  root.querySelectorAll('[data-i18n-title]').forEach((el) => {
-    const val = t(el.dataset.i18nTitle);
-    if (val) el.title = val;
-  });
-
-  root.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
-    const val = t(el.dataset.i18nAriaLabel);
-    if (val) el.setAttribute('aria-label', val);
-  });
-
-  root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
-    const val = t(el.dataset.i18nPlaceholder);
-    if (val) el.setAttribute('placeholder', val);
-  });
+  const els = root.querySelectorAll(
+    '[data-i18n], [data-i18n-title], [data-i18n-aria-label], [data-i18n-placeholder]'
+  );
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    const ds = el.dataset;
+    if (ds.i18n) {
+      const val = t(ds.i18n);
+      if (val && el.textContent !== val) el.textContent = val;
+    }
+    if (ds.i18nTitle) {
+      const val = t(ds.i18nTitle);
+      if (val && el.title !== val) el.title = val;
+    }
+    if (ds.i18nAriaLabel) {
+      const val = t(ds.i18nAriaLabel);
+      if (val && el.getAttribute('aria-label') !== val) el.setAttribute('aria-label', val);
+    }
+    if (ds.i18nPlaceholder) {
+      const val = t(ds.i18nPlaceholder);
+      if (val && el.getAttribute('placeholder') !== val) el.setAttribute('placeholder', val);
+    }
+  }
 }

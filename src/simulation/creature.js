@@ -65,8 +65,58 @@ export class AquaticCreature {
     this.segAy = new Float64Array(segCount);
     this.segVx = new Float64Array(segCount);
     this.segVy = new Float64Array(segCount);
-    this.segLenSq = new Float64Array(segCount);
+    this.segInvLenSq = new Float64Array(segCount);
+    this.segMinX = new Float64Array(segCount);
+    this.segMaxX = new Float64Array(segCount);
+    this.segMinY = new Float64Array(segCount);
+    this.segMaxY = new Float64Array(segCount);
+    this._activeSegs = new Uint8Array(segCount);
     this._intersectingLilies = new Uint16Array(16);
+
+    // Precompute immutable per-node spine wave profiles (eliminates Math.pow per node per frame)
+    const maxWave = this.totalLength * this.waveAmplitudeRatio;
+    this._spineAmp = new Float32Array(this.nodeCount);
+    this._spinePhaseOff = new Float32Array(this.nodeCount);
+    this._spineTurnFactor = new Float32Array(this.nodeCount);
+    const invNodes = 1 / Math.max(1, this.nodeCount - 1);
+    for (let i = 1; i < this.nodeCount; i++) {
+      const t = i * invNodes;
+      let ampFactor;
+      if (this.waveStartT > 0) {
+        const postT = clamp((t - this.waveStartT) / (1 - this.waveStartT), 0, 1);
+        ampFactor = 0.015 + 0.985 * Math.pow(postT, this.wavePow);
+      } else {
+        ampFactor = 0.04 + 0.96 * Math.pow(t, this.wavePow);
+      }
+      this._spineAmp[i] = maxWave * ampFactor;
+      const tailLag = t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.4) * 0.55 : 0;
+      this._spinePhaseOff[i] = t * this.waveFrequency + tailLag;
+      this._spineTurnFactor[i] =
+        this.turnCurlScale > 0 ? this.totalLength * this.turnCurlScale * Math.pow(t, 1.85) : 0;
+    }
+
+    this._bodyRadiusLut = null;
+    this._bodyRadiusLutScale = 0;
+  }
+
+  buildBodyRadiusLut(computeFn, maxT = this.maxTailT, steps = 128) {
+    const lut = new Float32Array(steps + 1);
+    const inv = maxT / steps;
+    for (let i = 0; i <= steps; i++) {
+      lut[i] = computeFn(i * inv);
+    }
+    this._bodyRadiusLut = lut;
+    this._bodyRadiusLutMaxT = maxT;
+    this._bodyRadiusLutScale = steps / Math.max(0.0001, maxT);
+  }
+
+  sampleBodyRadiusLut(t) {
+    if (t < 0 || t > this._bodyRadiusLutMaxT) return 0;
+    const f = t * this._bodyRadiusLutScale;
+    const idx = f | 0;
+    const lut = this._bodyRadiusLut;
+    if (idx >= lut.length - 1) return lut[lut.length - 1];
+    return lut[idx] + (lut[idx + 1] - lut[idx]) * (f - idx);
   }
 
   updatePhysics(
@@ -146,22 +196,26 @@ export class AquaticCreature {
 
     let targetSpeed = this.baseSpeed;
     let nearestFood = null;
-    let nearestFoodDist = 480;
+    let nearestFoodDistSq = 480 * 480;
 
-    for (let i = 0; i < foodItems.length; i++) {
-      const f = foodItems[i];
-      if (!f.active || f.age < 0) continue;
-      const d = Math.hypot(f.x - this.x, f.y - this.y);
-      if (d < nearestFoodDist) {
-        nearestFoodDist = d;
-        nearestFood = f;
+    if (foodItems) {
+      for (let i = 0; i < foodItems.length; i++) {
+        const f = foodItems[i];
+        if (!f.active || f.age < 0) continue;
+        const dx = f.x - this.x;
+        const dy = f.y - this.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < nearestFoodDistSq) {
+          nearestFoodDistSq = dSq;
+          nearestFood = f;
+        }
       }
     }
 
     if (nearestFood) {
       const dx = nearestFood.x - this.x;
       const dy = nearestFood.y - this.y;
-      const d = Math.max(1, nearestFoodDist);
+      const d = Math.max(1, Math.sqrt(nearestFoodDistSq));
       const urgency = clamp(1 - d / 520, 0.25, 1.0);
       steerX += (dx / d) * (155 + urgency * 135);
       steerY += (dy / d) * (155 + urgency * 135);
@@ -175,7 +229,7 @@ export class AquaticCreature {
       if (nearPetal) {
         const dx = nearPetal.x - this.x;
         const dy = nearPetal.y - this.y;
-        const d = Math.max(1, Math.hypot(dx, dy));
+        const d = Math.max(1, Math.sqrt(dx * dx + dy * dy));
         const ux = dx / d;
         const uy = dy / d;
         const orbitPull = d < 80 ? -0.35 : 0.62;
@@ -186,8 +240,9 @@ export class AquaticCreature {
       } else if (mouse.active && mouse.energy > 0.05) {
         const dx = mouse.x - this.x;
         const dy = mouse.y - this.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 55 && d < 280) {
+        const dSq = dx * dx + dy * dy;
+        if (dSq > 3025 && dSq < 78400) {
+          const d = Math.sqrt(dSq);
           const pull = (1 - d / 280) * mouse.energy * this.curiosityBias;
           steerX += (dx / d) * pull * 48;
           steerY += (dy / d) * pull * 48;
@@ -209,7 +264,7 @@ export class AquaticCreature {
         const ry = (bottom - top) * 0.5;
         const nx = (this.x - cx) / Math.max(1, rx);
         const ny = (this.y - cy) / Math.max(1, ry);
-        const mag = Math.hypot(nx, ny) || 1;
+        const mag = Math.sqrt(nx * nx + ny * ny) || 1;
         const ux = nx / mag;
         const uy = ny / mag;
 
@@ -287,63 +342,60 @@ export class AquaticCreature {
 
   onAfterUpdate() {}
 
-  updateSpine() {
-    this.baseNodes[0].x = this.x;
-    this.baseNodes[0].y = this.y;
+  onBeforeRender() {}
 
-    for (let i = 1; i < this.nodeCount; i++) {
-      const prev = this.baseNodes[i - 1];
-      const curr = this.baseNodes[i];
+  updateSpine() {
+    const baseNodes = this.baseNodes;
+    const nodes = this.nodes;
+    const nodeCount = this.nodeCount;
+    const segLen = this.segLength;
+
+    baseNodes[0].x = this.x;
+    baseNodes[0].y = this.y;
+
+    for (let i = 1; i < nodeCount; i++) {
+      const prev = baseNodes[i - 1];
+      const curr = baseNodes[i];
       const dx = curr.x - prev.x;
       const dy = curr.y - prev.y;
-      const dist = Math.hypot(dx, dy) || 0.0001;
-      curr.x = prev.x + (dx / dist) * this.segLength;
-      curr.y = prev.y + (dy / dist) * this.segLength;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 0.0001;
+      const scale = segLen / dist;
+      curr.x = prev.x + dx * scale;
+      curr.y = prev.y + dy * scale;
     }
 
-    const maxWave = this.totalLength * this.waveAmplitudeRatio;
-    for (let i = 0; i < this.nodeCount; i++) {
-      const t = i / (this.nodeCount - 1);
-      const prev = this.baseNodes[Math.max(0, i - 1)];
-      const next = this.baseNodes[Math.min(this.nodeCount - 1, i + 1)];
-      let tx = prev.x - next.x;
-      let ty = prev.y - next.y;
-      const tLen = Math.hypot(tx, ty) || 1;
-      tx /= tLen;
-      ty /= tLen;
+    const swimPhase = this.swimPhase;
+    const turnBias = this.turnBias;
+    const spineAmp = this._spineAmp;
+    const spinePhaseOff = this._spinePhaseOff;
+    const spineTurnFactor = this._spineTurnFactor;
 
-      const nx = -ty;
-      const ny = tx;
+    for (let i = 0; i < nodeCount; i++) {
+      const prev = baseNodes[i > 0 ? i - 1 : 0];
+      const next = baseNodes[i < nodeCount - 1 ? i + 1 : nodeCount - 1];
+      const tx = prev.x - next.x;
+      const ty = prev.y - next.y;
+      const invLen = 1 / (Math.sqrt(tx * tx + ty * ty) || 1);
+      const nx = -ty * invLen;
+      const ny = tx * invLen;
 
-      let waveOffset;
-      if (i === 0) {
-        waveOffset = this.headScanAmp > 0 ? Math.sin(this.swimPhase * 0.85) * this.headScanAmp : 0;
-      } else {
-        let ampFactor;
-        if (this.waveStartT > 0) {
-          const postT = clamp((t - this.waveStartT) / (1 - this.waveStartT), 0, 1);
-          ampFactor = 0.015 + 0.985 * Math.pow(postT, this.wavePow);
-        } else {
-          ampFactor = 0.04 + 0.96 * Math.pow(t, this.wavePow);
-        }
-        const amp = maxWave * ampFactor;
-        const tailLag = t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.4) * 0.55 : 0;
-        const turnCurl =
-          this.turnCurlScale > 0
-            ? this.turnBias * this.totalLength * this.turnCurlScale * Math.pow(t, 1.85)
-            : 0;
-        waveOffset = Math.sin(this.swimPhase - t * this.waveFrequency - tailLag) * amp + turnCurl;
-      }
+      const waveOffset =
+        i === 0
+          ? this.headScanAmp > 0
+            ? Math.sin(swimPhase * 0.85) * this.headScanAmp
+            : 0
+          : Math.sin(swimPhase - spinePhaseOff[i]) * spineAmp[i] + turnBias * spineTurnFactor[i];
 
-      this.nodes[i].x = this.baseNodes[i].x + nx * waveOffset;
-      this.nodes[i].y = this.baseNodes[i].y + ny * waveOffset;
+      nodes[i].x = baseNodes[i].x + nx * waveOffset;
+      nodes[i].y = baseNodes[i].y + ny * waveOffset;
     }
 
-    this.centerX = this.nodes[this.centerIdx].x;
-    this.centerY = this.nodes[this.centerIdx].y;
+    this.centerX = nodes[this.centerIdx].x;
+    this.centerY = nodes[this.centerIdx].y;
   }
 
-  render(ctx, atlas, ecosystem, time, viewWidth, viewHeight) {
+  render(ctx, atlas, ecosystem, time, viewWidth, viewHeight, ecoActive = false) {
+    this.onBeforeRender(time);
     const lilyCount = ecosystem && ecosystem.getLilyCount ? ecosystem.getLilyCount() : 0;
     if (lilyCount > this._intersectingLilies.length) {
       this._intersectingLilies = new Uint16Array(lilyCount);
@@ -362,42 +414,60 @@ export class AquaticCreature {
     let maxX = -Infinity;
     let maxY = -Infinity;
     const pad = this.bboxPad;
-
-    for (let i = 0; i < this.nodeCount; i++) {
-      const n = this.nodes[i];
-      if (n.x < minX) minX = n.x;
-      if (n.y < minY) minY = n.y;
-      if (n.x > maxX) maxX = n.x;
-      if (n.y > maxY) maxY = n.y;
-    }
-
-    let startCol = Math.floor((minX - pad) / CELL_W);
-    let endCol = Math.ceil((maxX + pad) / CELL_W);
-    let startRow = Math.floor((minY - pad) / CELL_H);
-    let endRow = Math.ceil((maxY + pad) / CELL_H);
-
-    if (viewWidth > 0 && viewHeight > 0) {
-      startCol = Math.max(0, startCol);
-      endCol = Math.min(Math.ceil(viewWidth / CELL_W), endCol);
-      startRow = Math.max(0, startRow);
-      endRow = Math.min(Math.ceil(viewHeight / CELL_H), endRow);
-      if (startCol > endCol || startRow > endRow) return;
-    }
-
     const segCount = this.nodeCount - 1;
     const invSegCount = 1 / segCount;
     const lastIdx = segCount - 1;
+    const segAx = this.segAx;
+    const segAy = this.segAy;
+    const segVx = this.segVx;
+    const segVy = this.segVy;
+    const segInvLenSq = this.segInvLenSq;
+    const segMinX = this.segMinX;
+    const segMaxX = this.segMaxX;
+    const segMinY = this.segMinY;
+    const segMaxY = this.segMaxY;
+    const nodes = this.nodes;
 
     for (let i = 0; i < segCount; i++) {
-      const a = this.nodes[i];
-      const b = this.nodes[i + 1];
+      const a = nodes[i];
+      const b = nodes[i + 1];
       const vx = b.x - a.x;
       const vy = b.y - a.y;
-      this.segAx[i] = a.x;
-      this.segAy[i] = a.y;
-      this.segVx[i] = vx;
-      this.segVy[i] = vy;
-      this.segLenSq[i] = vx * vx + vy * vy || 0.0001;
+      segAx[i] = a.x;
+      segAy[i] = a.y;
+      segVx[i] = vx;
+      segVy[i] = vy;
+      segInvLenSq[i] = 1 / (vx * vx + vy * vy || 0.0001);
+
+      const ex = i === lastIdx ? a.x + vx * this.tailExtraProj : b.x;
+      const ey = i === lastIdx ? a.y + vy * this.tailExtraProj : b.y;
+      const sMinX = (a.x < ex ? a.x : ex) - pad;
+      const sMaxX = (a.x > ex ? a.x : ex) + pad;
+      const sMinY = (a.y < ey ? a.y : ey) - pad;
+      const sMaxY = (a.y > ey ? a.y : ey) + pad;
+      segMinX[i] = sMinX;
+      segMaxX[i] = sMaxX;
+      segMinY[i] = sMinY;
+      segMaxY[i] = sMaxY;
+      if (sMinX < minX) minX = sMinX;
+      if (sMaxX > maxX) maxX = sMaxX;
+      if (sMinY < minY) minY = sMinY;
+      if (sMaxY > maxY) maxY = sMaxY;
+    }
+
+    const invCellW = 1 / CELL_W;
+    const invCellH = 1 / CELL_H;
+    let startCol = Math.floor(minX * invCellW);
+    let endCol = Math.ceil(maxX * invCellW);
+    let startRow = Math.floor(minY * invCellH);
+    let endRow = Math.ceil(maxY * invCellH);
+
+    if (viewWidth > 0 && viewHeight > 0) {
+      startCol = Math.max(0, startCol);
+      endCol = Math.min(Math.ceil(viewWidth * invCellW), endCol);
+      startRow = Math.max(0, startRow);
+      endRow = Math.min(Math.ceil(viewHeight * invCellH), endRow);
+      if (startCol > endCol || startRow > endRow) return;
     }
 
     const baseAlpha = lerp(0.48, 0.98, this.depthNorm) * this.alphaMultiplier;
@@ -407,27 +477,51 @@ export class AquaticCreature {
 
     const cellOut = this._cellOut || (this._cellOut = { char: '.', colorKey: 'kohakuWhite', glow: false });
     const maxReachSq = pad * pad;
+    const activeSegs = this._activeSegs;
+    const allowGlow = !ecoActive;
 
     for (let row = startRow; row <= endRow; row++) {
       const py = (row + 0.5) * CELL_H;
-      for (let col = startCol; col <= endCol; col++) {
+
+      // Narrow candidate segments & tight column range for this scanline
+      let activeCount = 0;
+      let rowMinX = Infinity;
+      let rowMaxX = -Infinity;
+      for (let i = 0; i < segCount; i++) {
+        if (py >= segMinY[i] && py <= segMaxY[i]) {
+          activeSegs[activeCount++] = i;
+          if (segMinX[i] < rowMinX) rowMinX = segMinX[i];
+          if (segMaxX[i] > rowMaxX) rowMaxX = segMaxX[i];
+        }
+      }
+      if (activeCount === 0) continue;
+
+      const rStartCol = Math.max(startCol, Math.floor(rowMinX * invCellW));
+      const rEndCol = Math.min(endCol, Math.ceil(rowMaxX * invCellW));
+      if (rStartCol > rEndCol) continue;
+
+      for (let col = rStartCol; col <= rEndCol; col++) {
         const px = (col + 0.5) * CELL_W;
 
-        let bestDistSq = Infinity;
+        let bestDistSq = maxReachSq + 1;
         let bestT = 0;
         let bestCrossPos = true;
 
-        for (let i = 0; i < segCount; i++) {
-          const ax = this.segAx[i];
-          const ay = this.segAy[i];
-          const svx = this.segVx[i];
-          const svy = this.segVy[i];
+        for (let aIdx = 0; aIdx < activeCount; aIdx++) {
+          const i = activeSegs[aIdx];
+          if (px < segMinX[i] || px > segMaxX[i]) continue;
+          const ax = segAx[i];
+          const ay = segAy[i];
+          const svx = segVx[i];
+          const svy = segVy[i];
           const wx = px - ax;
           const wy = py - ay;
           const maxProj = i === lastIdx ? this.tailExtraProj : 1.0;
-          const proj = clamp((wx * svx + wy * svy) / this.segLenSq[i], 0, maxProj);
-          const dx = px - (ax + proj * svx);
-          const dy = py - (ay + proj * svy);
+          let proj = (wx * svx + wy * svy) * segInvLenSq[i];
+          if (proj < 0) proj = 0;
+          else if (proj > maxProj) proj = maxProj;
+          const dx = wx - proj * svx;
+          const dy = wy - proj * svy;
           const dSq = dx * dx + dy * dy;
 
           if (dSq < bestDistSq) {
@@ -453,7 +547,7 @@ export class AquaticCreature {
           ctx.globalAlpha = isOccluded ? occludedAlpha : baseAlpha;
         }
 
-        const isGlowing = !isOccluded && cellOut.glow;
+        const isGlowing = allowGlow && !isOccluded && cellOut.glow;
         atlas.drawGlyph(ctx, cellOut.char, cellOut.colorKey, isGlowing, px, py);
       }
     }

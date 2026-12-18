@@ -118,6 +118,64 @@ const WATER_RIB_CHARS = [CH_HASH, CH_PCT, CH_S_CAP, CH_S_LOW, CH_TILDE, CH_APPRO
 const SPRAY_GLYPHS = ['*', 'o', '°', '·', '.'];
 const TEMPEST_GLYPHS = ['✿', '❀', '*', '°', '·'];
 
+function buildClawSegLut(segCount) {
+  const lut = new Array(segCount);
+  const inv = 1 / (segCount - 1);
+  for (let k = 0; k < segCount; k++) {
+    const u = k * inv;
+    lut[k] = {
+      u,
+      arch: Math.sin(u * Math.PI * 0.68) * 18,
+      uPow22: Math.pow(u, 2.2) * 0.48,
+      uPow3: Math.pow(u, 3.0) * 6,
+      zSin: Math.sin(u * Math.PI) * -6,
+      ch: u < 0.30 ? CH_AT : u < 0.56 ? CH_HASH : u < 0.78 ? CH_STAR : u < 0.92 ? CH_C : CH_O_LOW,
+      colorIdx: u < 0.74 ? COL_FOAM_WHITE : COL_FOAM_ICE,
+      scaleMult: 1.12 - u * 0.22
+    };
+  }
+  return lut;
+}
+
+const CLAW_SEG_LUT_7 = buildClawSegLut(7);
+const CLAW_SEG_LUT_10 = buildClawSegLut(10);
+
+function buildBoatStationLut(stations) {
+  const lut = new Array(stations);
+  const inv = 1 / (stations - 1);
+  for (let st = 0; st < stations; st++) {
+    const u = st * inv * 2 - 1;
+    const absU = Math.abs(u);
+    lut[st] = {
+      u,
+      absU21: Math.pow(absU, 2.1),
+      hullFactor: 1 - Math.pow(absU, 2.4) * 0.78,
+      isRib: st % 8 === 0 && absU < 0.72
+    };
+  }
+  return lut;
+}
+
+const BOAT_ST_LUT_24 = buildBoatStationLut(24);
+const BOAT_ST_LUT_48 = buildBoatStationLut(48);
+
+function buildOceanZLut(zSteps) {
+  const lut = new Array(zSteps);
+  const inv = 1 / (zSteps - 1);
+  for (let zi = 0; zi < zSteps; zi++) {
+    const zFrac = zi * inv;
+    const wz = lerp(550, 78, Math.pow(zFrac, 1.28));
+    const p = CAM_DIST / (CAM_DIST + wz);
+    const tFade = clamp((wz - 575) / (210 - 575), 0, 1);
+    const depthFade = tFade * tFade * (3 - 2 * tFade);
+    lut[zi] = { wz, p, depthFade };
+  }
+  return lut;
+}
+
+const OCEAN_Z_LUT_10 = buildOceanZLut(10);
+const OCEAN_Z_LUT_15 = buildOceanZLut(15);
+
 // Directional Gerstner-like wave trains (dx, dz, freq, speed, amp, steepness)
 const WAVE_TRAINS = [
   { dx: 0.92, dz: -0.39, freq: 0.0115, speed: 1.35, amp: 18, steep: 0.55 },
@@ -188,6 +246,8 @@ export class GreatWaveLayer {
     this.swellBoost = 0;
     this.swellWaveActive = false;
     this.swellWaveProgress = 0;
+    this._swellFrontX = -760;
+    this._swellEnv = 0;
     this._hasActiveImpulse = false;
     this.tempestTimer = 0;
     this.tempestSpawnAccum = 0;
@@ -331,9 +391,11 @@ export class GreatWaveLayer {
     this._stripPrevZ = new Float32Array(128);
     this._vSinPi = new Float32Array(128);
     this._vSinPiSize = 0;
-    this._oceanPrevY = new Float32Array(32);
-    this._polyBackX = new Float32Array(40);
-    this._polyBackY = new Float32Array(40);
+    this._oceanPrevRowY = new Float32Array(0);
+    this._atlasRef = null;
+    this._atlasGlyphStyle = '';
+    this._waveCharAtlasIdx = new Int16Array(WAVE_CHARS.length);
+    this._waveColorAtlasIdx = new Int16Array(WAVE_COLORS.length);
     this._gradCtx = null;
     this._gradW = 0;
     this._gradH = 0;
@@ -347,11 +409,41 @@ export class GreatWaveLayer {
     this.updateBoats(0);
   }
 
+  disposeCaches() {
+    this._backdropCanvas = null;
+    this._backdropW = 0;
+    this._backdropH = 0;
+    this._backdropDpr = 0;
+    this._backdropEco = null;
+    this._gradCtx = null;
+    this._gradW = 0;
+    this._gradH = 0;
+    this._oceanGrad = null;
+    this._gwGrad = null;
+    this._rsGrad = null;
+    this._fgGrad = null;
+  }
+
+  ensureAtlasMaps(atlas) {
+    const style = atlas.glyphStyle || 'classic';
+    if (this._atlasRef === atlas && this._atlasGlyphStyle === style) return;
+    this._atlasRef = atlas;
+    this._atlasGlyphStyle = style;
+    for (let i = 0; i < WAVE_CHARS.length; i++) {
+      const idx = atlas.charIndex[WAVE_CHARS[i]];
+      this._waveCharAtlasIdx[i] = idx !== undefined ? idx : -1;
+    }
+    for (let i = 0; i < WAVE_COLORS.length; i++) {
+      const idx = atlas.colorIndex[WAVE_COLORS[i]];
+      this._waveColorAtlasIdx[i] = idx !== undefined ? idx : -1;
+    }
+  }
+
   updateMetrics() {
     this.wsX = Math.max(0.36, this.width / 1280);
     this.wsY = Math.max(0.48, this.height / 800);
     const rawArea = Math.sqrt((this.width * this.height) / (1280 * 800));
-    this.areaScale = clamp(rawArea, 0.78, 1.55);
+    this.areaScale = clamp(rawArea, 0.78, 2.15);
     this.perspScale = clamp(rawArea, 0.62, 1.38);
     this.horizonY = this.height * 0.68;
   }
@@ -522,6 +614,8 @@ export class GreatWaveLayer {
   triggerGreatSwell() {
     this.swellWaveActive = true;
     this.swellWaveProgress = 0;
+    this._swellFrontX = -760;
+    this._swellEnv = 0;
     this._hasActiveImpulse = true;
     this.swellBoost = Math.min(1.5, this.swellBoost + 0.95);
 
@@ -561,17 +655,26 @@ export class GreatWaveLayer {
     for (let i = 0; i < SURGE_RING_SIZE; i++) {
       const s = this.surges[i];
       if (!s.active) continue;
-      const dist = Math.hypot(wx - s.wx, (wz - s.wz) * 0.85);
+      const dx = wx - s.wx;
+      const dz = (wz - s.wz) * 0.85;
       const front = s.age * 240;
-      const band = Math.exp(-Math.pow((dist - front) / 72, 2));
+      const maxD = front + 250;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > maxD * maxD) continue;
+      const dist = Math.sqrt(distSq);
+      const diff = dist - front;
+      if (diff < -250 || diff > 250) continue;
+      const df = diff * (1 / 72);
+      const band = Math.exp(-(df * df));
       const fade = 1 - s.age / s.duration;
-      h += Math.sin((dist - front) * 0.065) * s.amp * band * fade;
+      h += Math.sin(diff * 0.065) * s.amp * band * fade;
     }
-    if (this.swellWaveActive) {
-      const frontX = lerp(-760, 780, this.swellWaveProgress);
-      const env = Math.sin(clamp(this.swellWaveProgress, 0, 1) * Math.PI);
-      const distX = wx - frontX;
-      h += Math.exp(-(distX * distX) / 26000) * 44 * env;
+    if (this.swellWaveActive && this._swellEnv > 0.001) {
+      const distX = wx - this._swellFrontX;
+      const distXSq = distX * distX;
+      if (distXSq < 260000) {
+        h += Math.exp(-distXSq * (1 / 26000)) * 44 * this._swellEnv;
+      }
     }
     return h;
   }
@@ -756,6 +859,11 @@ export class GreatWaveLayer {
       if (this.swellWaveProgress >= 1.15) {
         this.swellWaveActive = false;
         this.swellWaveProgress = 0;
+        this._swellFrontX = -760;
+        this._swellEnv = 0;
+      } else {
+        this._swellFrontX = lerp(-760, 780, this.swellWaveProgress);
+        this._swellEnv = Math.sin(clamp(this.swellWaveProgress, 0, 1) * Math.PI);
       }
     }
 
@@ -856,7 +964,7 @@ export class GreatWaveLayer {
   }
 
   ensureBackdropCache(atlas, ecoActive) {
-    const dpr = atlas.dpr || 1;
+    const dpr = Math.min(atlas.dpr || 1, 1.0);
     const w = this.width;
     const h = this.height;
     const style = atlas.glyphStyle || 'classic';
@@ -931,15 +1039,24 @@ export class GreatWaveLayer {
     bctx.fillRect(0, 0, totalW, totalH);
 
     // 2. Delicate Washi-Paper ASCII Clouds in Upper & Right Sky
-    const stepX = ecoActive ? 12 : 7;
-    const stepY = ecoActive ? 13 : 8;
+    const stepX = (ecoActive ? 12 : 7.5) * this.areaScale;
+    const stepY = (ecoActive ? 13 : 8.5) * this.areaScale;
     for (let y = 14; y < totalH * 0.42; y += stepY) {
       const ny = y / totalH;
+      const dyA = (ny - 0.20) / 0.08;
+      const dyB = (ny - 0.13) / 0.065;
+      const dyC = (ny - 0.14) / 0.055;
+      const dyASq = dyA * dyA;
+      const dyBSq = dyB * dyB;
+      const dyCSq = dyC * dyC;
       for (let x = 12; x < totalW - 12; x += stepX) {
         const nx = x / totalW;
-        const cloudA = Math.exp(-Math.pow((nx - 0.72) / 0.16, 2) - Math.pow((ny - 0.20) / 0.08, 2));
-        const cloudB = Math.exp(-Math.pow((nx - 0.89) / 0.11, 2) - Math.pow((ny - 0.13) / 0.065, 2));
-        const cloudC = Math.exp(-Math.pow((nx - 0.20) / 0.10, 2) - Math.pow((ny - 0.14) / 0.055, 2));
+        const dxA = (nx - 0.72) / 0.16;
+        const dxB = (nx - 0.89) / 0.11;
+        const dxC = (nx - 0.20) / 0.10;
+        const cloudA = Math.exp(-(dxA * dxA + dyASq));
+        const cloudB = Math.exp(-(dxB * dxB + dyBSq));
+        const cloudC = Math.exp(-(dxC * dxC + dyCSq));
         const swirl = Math.sin(nx * 23.0 + ny * 15.0) * 0.22 + Math.cos(nx * 37.0 - ny * 19.0) * 0.14;
         const density = Math.max(cloudA, cloudB, cloudC) + swirl * 0.28;
         if (density < 0.43) continue;
@@ -970,9 +1087,9 @@ export class GreatWaveLayer {
     const fujiBaseY = PAD_Y + h * 0.665;
     const fujiH = Math.max(82, h * 0.175);
     const fujiHalfW = Math.max(96, w * 0.135);
-    const fStepX = ecoActive ? 6 : 3.0;
-    const fStepY = ecoActive ? 7 : 3.6;
-    const fujiGlyphScale = (ecoActive ? 0.62 : 0.38) * this.perspScale;
+    const fStepX = (ecoActive ? 6 : 3.2) * this.areaScale;
+    const fStepY = (ecoActive ? 7 : 3.8) * this.areaScale;
+    const fujiGlyphScale = (ecoActive ? 0.62 : 0.40) * this.perspScale;
 
     for (let fy = fujiBaseY - fujiH; fy <= fujiBaseY + 6; fy += fStepY) {
       const hFrac = clamp((fy - (fujiBaseY - fujiH)) / fujiH, 0, 1);
@@ -1209,55 +1326,108 @@ export class GreatWaveLayer {
 
   rasterizeOceanField(t, ecoActive) {
     const w = this.width;
+    const wHalf = w * 0.5;
     const cols = this.cols;
     const rows = this.rows;
+    const rowsMax = rows - 1;
     const stepX = this.stepX;
-    const stepY = this.stepY;
+    const invStepY = 1 / this.stepY;
     const zSteps = ecoActive ? 10 : 15;
+    const zLut = ecoActive ? OCEAN_Z_LUT_10 : OCEAN_Z_LUT_15;
     const gBase = this.baseGlyphScale;
-    this._oceanPrevY.fill(0);
+    const wsX = this.wsX;
+    const wsY = this.wsY;
+    const camX = this.camX;
+    const camY = this.camY;
+    const horizonY = this.horizonY;
+    const hasImpulse = this._hasActiveImpulse;
 
-    for (let col = 0; col < cols; col++) {
-      const sx = col * stepX;
-      let prevZiY = 0;
+    if (this._oceanPrevRowY.length < cols) {
+      this._oceanPrevRowY = new Float32Array(cols);
+    }
+    const prevRowY = this._oceanPrevRowY;
 
-      for (let zi = 0; zi < zSteps; zi++) {
-        const zFrac = zi / (zSteps - 1);
-        const wz = lerp(550, 78, Math.pow(zFrac, 1.28));
-        const p = CAM_DIST / (CAM_DIST + wz);
-        const wx = (sx - w * 0.5) / Math.max(0.05, p * this.wsX) + this.camX;
+    const tr0 = WAVE_TRAINS[0];
+    const tr1 = WAVE_TRAINS[1];
+    const tr2 = WAVE_TRAINS[2];
+    const tr3 = WAVE_TRAINS[3];
+    const k0x = tr0.dx * tr0.freq;
+    const k1x = tr1.dx * tr1.freq;
+    const k2x = tr2.dx * tr2.freq;
+    const k3x = tr3.dx * tr3.freq;
 
-        const wy = this.evalOceanHeight(wx, wz, t);
-        const sy = this.horizonY - (wy - this.camY) * p * this.wsY;
-        const row = clamp(Math.round(sy / stepY), 0, rows - 1);
+    for (let zi = 0; zi < zSteps; zi++) {
+      const zEntry = zLut[zi];
+      const wz = zEntry.wz;
+      const p = zEntry.p;
+      const depthFade = zEntry.depthFade;
+      const invPwsX = 1 / Math.max(0.05, p * wsX);
+      const pWsY = p * wsY;
+      const scale = clamp((0.72 + 0.34 * p) * gBase, 0.34, 1.12);
+      const baseAlpha = 0.32 + 0.56 * depthFade;
 
-        const slopeX = col > 0 ? (wy - this._oceanPrevY[zi]) / 14 : 0;
-        const slopeZ = zi > 0 ? (prevZiY - wy) / 30 : 0;
-        this._oceanPrevY[zi] = wy;
-        prevZiY = wy;
+      const zPh0 = wz * tr0.dz * tr0.freq - t * tr0.speed;
+      const zPh1 = wz * tr1.dz * tr1.freq - t * tr1.speed;
+      const zPh2 = wz * tr2.dz * tr2.freq - t * tr2.speed;
+      const zPh3 = wz * tr3.dz * tr3.freq - t * tr3.speed;
+      const stripeZ = wz * 0.034 - t * 2.1;
 
-        const crestFactor = clamp((wy + 62) / 48, 0, 1);
+      const wx0 = -wHalf * invPwsX + camX;
+      const dWx = stepX * invPwsX;
+      let prevColY = 0;
+
+      for (let col = 0; col < cols; col++) {
+        const wx = wx0 + col * dWx;
+        const s0 = Math.sin(wx * k0x + zPh0);
+        const s1 = Math.sin(wx * k1x + zPh1);
+        const s2 = Math.sin(wx * k2x + zPh2);
+        const s3 = Math.sin(wx * k3x + zPh3);
+        let wy =
+          -46 +
+          (s0 + 0.1925 * (s0 * s0 - 0.5)) * 18 +
+          (s1 + 0.1575 * (s1 * s1 - 0.5)) * 12 +
+          (s2 + 0.1225 * (s2 * s2 - 0.5)) * 8 +
+          (s3 + 0.0875 * (s3 * s3 - 0.5)) * 4.5;
+        if (hasImpulse) {
+          wy += this.evalImpulseAt(wx, wz);
+        }
+
+        const slopeX = col > 0 ? (wy - prevColY) * (1 / 14) : 0;
+        const slopeZ = zi > 0 ? (prevRowY[col] - wy) * (1 / 30) : 0;
+        prevColY = wy;
+        prevRowY[col] = wy;
+
+        const crestFactor = clamp((wy + 62) * (1 / 48), 0, 1);
         const lit = clamp(0.45 - slopeX * 0.42 + slopeZ * 0.55 + crestFactor * 0.32, 0, 1);
-        const stripe = Math.sin(wx * 0.044 + wz * 0.034 - t * 2.1);
 
-        // Selectively engrave sunlit wave crests & sparkling ripples over the deep Prussian ocean polygon
         let charIdx = -1;
         let colorIdx = COL_PRUSSIAN_MID;
-        if (crestFactor > 0.84 && stripe > 0.18) {
-          charIdx = stripe > 0.54 ? CH_S_LOW : CH_TILDE;
-          colorIdx = crestFactor > 0.93 ? COL_FOAM_ICE : COL_FOAM_AQUA;
-        } else if (lit > 0.74 && ((col + zi) % 3) === 0) {
+        if (crestFactor > 0.84) {
+          const stripe = Math.sin(wx * 0.044 + stripeZ);
+          if (stripe > 0.18) {
+            charIdx = stripe > 0.54 ? CH_S_LOW : CH_TILDE;
+            colorIdx = crestFactor > 0.93 ? COL_FOAM_ICE : COL_FOAM_AQUA;
+          } else if (lit > 0.74 && (col + zi) % 3 === 0) {
+            charIdx = stripe > 0.15 ? CH_APPROX : CH_TILDE;
+            colorIdx = COL_CERULEAN;
+          } else if (lit > 0.56 && (col + zi) % 6 === 0) {
+            charIdx = stripe > 0 ? CH_TILDE : CH_DASH;
+            colorIdx = COL_PRUSSIAN_LIGHT;
+          }
+        } else if (lit > 0.74 && (col + zi) % 3 === 0) {
+          const stripe = Math.sin(wx * 0.044 + stripeZ);
           charIdx = stripe > 0.15 ? CH_APPROX : CH_TILDE;
           colorIdx = COL_CERULEAN;
-        } else if (lit > 0.56 && ((col + zi) % 6) === 0) {
+        } else if (lit > 0.56 && (col + zi) % 6 === 0) {
+          const stripe = Math.sin(wx * 0.044 + stripeZ);
           charIdx = stripe > 0 ? CH_TILDE : CH_DASH;
           colorIdx = COL_PRUSSIAN_LIGHT;
         }
 
         if (charIdx >= 0) {
-          const depthFade = smoothstep(575, 210, wz);
-          const alpha = clamp(0.32 + 0.56 * depthFade + crestFactor * 0.12, 0.22, 0.90);
-          const scale = clamp((0.72 + 0.34 * p) * gBase, 0.34, 1.12);
+          const sy = horizonY - (wy - camY) * pWsY;
+          const row = clamp(Math.round(sy * invStepY), 0, rowsMax);
+          const alpha = clamp(baseAlpha + crestFactor * 0.12, 0.22, 0.90);
           this.plotCell(col, row, wz, charIdx, colorIdx, alpha, false, scale);
         }
       }
@@ -1267,8 +1437,8 @@ export class GreatWaveLayer {
   rasterizeGreatWave(t, ecoActive) {
     const sSteps = ecoActive ? 54 : 98;
     const vSteps = ecoActive ? 30 : 56;
-    const stepX = this.stepX;
-    const stepY = this.stepY;
+    const invStepX = 1 / this.stepX;
+    const invStepY = 1 / this.stepY;
     const gBase = this.baseGlyphScale;
     this.ensureVSinLut(vSteps);
     this._prevWaveCol.fill(-1);
@@ -1276,6 +1446,10 @@ export class GreatWaveLayer {
 
     const ds = 1 / (sSteps - 1);
     const dv = 1 / (vSteps - 1);
+    const cosRibStep = Math.cos(dv * 30.0);
+    const sinRibStep = Math.sin(dv * 30.0);
+    const cosFineStep = Math.cos(dv * 58.0);
+    const sinFineStep = Math.sin(dv * 58.0);
     const sp = this._gwSpineTmp;
 
     for (let si = 0; si < sSteps; si++) {
@@ -1297,8 +1471,8 @@ export class GreatWaveLayer {
         const v = vi * dv;
         const bulge = this._vSinPi[vi];
         const scoop = bulge * scoopAmp;
-        this._stripCurX[vi] = lerp(outX, inX, v) - scoop * 0.45;
-        this._stripCurY[vi] = lerp(outY, inY, v) + scoop * 0.35 + impY;
+        this._stripCurX[vi] = outX + (inX - outX) * v - scoop * 0.45;
+        this._stripCurY[vi] = outY + (inY - outY) * v + scoop * 0.35 + impY;
         this._stripCurZ[vi] = 68 + crestFwd - bulge * 42 + v * 36;
       }
 
@@ -1308,8 +1482,8 @@ export class GreatWaveLayer {
           const v = vi * dv;
           const bulge = this._vSinPi[vi];
           const scoop = bulge * sp.scoopAmp;
-          this._stripPrevX[vi] = lerp(sp.outX, sp.inX, v) - scoop * 0.45;
-          this._stripPrevY[vi] = lerp(sp.outY, sp.inY, v) + scoop * 0.35 + sp.impY;
+          this._stripPrevX[vi] = sp.outX + (sp.inX - sp.outX) * v - scoop * 0.45;
+          this._stripPrevY[vi] = sp.outY + (sp.inY - sp.outY) * v + scoop * 0.35 + sp.impY;
           this._stripPrevZ[vi] = 68 + sp.crestFwd - bulge * 42 + v * 36;
         }
       }
@@ -1320,49 +1494,41 @@ export class GreatWaveLayer {
         0.028 * Math.sin(s * 49.0 + t * 1.3) +
         0.016 * Math.cos(s * 83.0 - t * 2.6);
       const foamEdge = 0.145 + scallop + smoothstep(0.66, 0.98, s) * 0.34;
+      const invFoamEdge = 1 / Math.max(0.04, foamEdge);
       const midFoamBand = smoothstep(0.12, 0.24, s) * (1 - smoothstep(0.42, 0.55, s));
       const midFoamCenter = 0.37 + 0.05 * Math.sin(s * 26.0 - t * 2.1);
       const sRibBias = -s * 7.8 + t * 2.4 + Math.sin(s * 16.0) * 1.15;
       const sFineBias = -s * 12.5 + t * 3.1;
       const tipFoamBonus = smoothstep(0.75, 1.0, s) * 0.38;
 
+      // Angle-addition recurrence eliminates 2 trig calls per cell
+      let sinR = Math.sin(sRibBias);
+      let cosR = Math.cos(sRibBias);
+      let cosF = Math.cos(sFineBias);
+      let sinF = Math.sin(sFineBias);
+
       for (let vi = 0; vi < vSteps; vi++) {
         const v = vi * dv;
+        const rib = sinR;
+        const fineRib = cosF;
+        const nextSinR = sinR * cosRibStep + cosR * sinRibStep;
+        cosR = cosR * cosRibStep - sinR * sinRibStep;
+        sinR = nextSinR;
+        const nextCosF = cosF * cosFineStep - sinF * sinFineStep;
+        sinF = sinF * cosFineStep + cosF * sinFineStep;
+        cosF = nextCosF;
+
         const wx = this._stripCurX[vi];
         const wy = this._stripCurY[vi];
         const wz = this._stripCurZ[vi];
 
-        // Fast 3D tangents from cached strips -> cross-product surface normal
-        const sxTs = si === 0 ? this._stripPrevX[vi] - wx : wx - this._stripPrevX[vi];
-        const syTs = si === 0 ? this._stripPrevY[vi] - wy : wy - this._stripPrevY[vi];
-        const szTs = si === 0 ? this._stripPrevZ[vi] - wz : wz - this._stripPrevZ[vi];
-
-        const vxTv = vi < vSteps - 1 ? this._stripCurX[vi + 1] - wx : wx - this._stripCurX[vi - 1];
-        const vyTv = vi < vSteps - 1 ? this._stripCurY[vi + 1] - wy : wy - this._stripCurY[vi - 1];
-        const vzTv = vi < vSteps - 1 ? this._stripCurZ[vi + 1] - wz : wz - this._stripCurZ[vi - 1];
-
-        let nx = syTs * vzTv - szTs * vyTv;
-        let ny = szTs * vxTv - sxTs * vzTv;
-        let nz = sxTs * vyTv - syTs * vxTv;
-        const nLen = Math.hypot(nx, ny, nz) || 1;
-        nx /= nLen;
-        ny /= nLen;
-        nz /= nLen;
-        if (nz > 0) {
-          nx = -nx;
-          ny = -ny;
-          nz = -nz;
+        let midFoamEnv = 0;
+        if (midFoamBand > 0.02) {
+          const dm = (v - midFoamCenter) * (1 / 0.065);
+          if (dm > -3.2 && dm < 3.2) {
+            midFoamEnv = midFoamBand * Math.exp(-(dm * dm));
+          }
         }
-
-        const shade = clamp(0.5 + (nx * 0.42 + ny * 0.68 - nz * 0.46) * 0.5, 0, 1);
-
-        const rib = Math.sin(v * 30.0 + sRibBias);
-        const fineRib = Math.cos(v * 58.0 + sFineBias);
-
-        const midFoamEnv =
-          midFoamBand > 0.02
-            ? midFoamBand * Math.exp(-Math.pow((v - midFoamCenter) / 0.065, 2))
-            : 0;
 
         const isFoamCap = v < foamEdge || s > 0.91 || midFoamEnv > 0.52;
         const isFoamLace = !isFoamCap && (v < foamEdge + 0.075 || midFoamEnv > 0.26);
@@ -1374,7 +1540,7 @@ export class GreatWaveLayer {
 
         if (isFoamCap) {
           const density = clamp(
-            Math.max(1.0 - v / Math.max(0.04, foamEdge), midFoamEnv) + tipFoamBonus,
+            Math.max(1.0 - v * invFoamEdge, midFoamEnv) + tipFoamBonus,
             0,
             1
           );
@@ -1390,62 +1556,63 @@ export class GreatWaveLayer {
           colorIdx = COL_INK;
         } else {
           const vein = rib * 0.64 + fineRib * 0.36;
-          const speck = Math.sin(s * 103.0 + v * 127.0);
-          if (speck > 0.945 && v < 0.80) {
-            charIdx = speck > 0.974 ? CH_DEG : CH_MIDDOT;
+          const speckHash = ((si * 73 + vi * 151) & 255);
+          if (speckHash > 246 && v < 0.80) {
+            charIdx = speckHash > 251 ? CH_DEG : CH_MIDDOT;
             colorIdx = COL_FOAM_ICE;
-          } else if (vein > 0.42 && shade > 0.38) {
-            charIdx = WATER_RIB_CHARS[(si + vi) % 4];
-            colorIdx = shade > 0.68 ? COL_SEAFOAM : COL_CERULEAN;
-          } else if (vein > 0.32 && ((si + vi) % 4) === 0) {
-            charIdx = rib > 0 ? CH_S_LOW : CH_APPROX;
-            colorIdx = shade > 0.55 ? COL_PRUSSIAN_LIGHT : COL_PRUSSIAN_MID;
-          } else if (vein < -0.68 && ((si + vi) % 5) === 0) {
+          } else if (vein > 0.32) {
+            // Compute 3D cross-product normal strictly for lit rib cells that use shade
+            const sxTs = si === 0 ? this._stripPrevX[vi] - wx : wx - this._stripPrevX[vi];
+            const syTs = si === 0 ? this._stripPrevY[vi] - wy : wy - this._stripPrevY[vi];
+            const szTs = si === 0 ? this._stripPrevZ[vi] - wz : wz - this._stripPrevZ[vi];
+
+            const vxTv = vi < vSteps - 1 ? this._stripCurX[vi + 1] - wx : wx - this._stripCurX[vi - 1];
+            const vyTv = vi < vSteps - 1 ? this._stripCurY[vi + 1] - wy : wy - this._stripCurY[vi - 1];
+            const vzTv = vi < vSteps - 1 ? this._stripCurZ[vi + 1] - wz : wz - this._stripCurZ[vi - 1];
+
+            let nx = syTs * vzTv - szTs * vyTv;
+            let ny = szTs * vxTv - sxTs * vzTv;
+            let nz = sxTs * vyTv - syTs * vxTv;
+            const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+            const invN = nz > 0 ? -1 / nLen : 1 / nLen;
+            nx *= invN;
+            ny *= invN;
+            nz *= invN;
+
+            const shade = clamp(0.5 + (nx * 0.42 + ny * 0.68 - nz * 0.46) * 0.5, 0, 1);
+            if (vein > 0.42 && shade > 0.38) {
+              charIdx = WATER_RIB_CHARS[(si + vi) % 4];
+              colorIdx = shade > 0.68 ? COL_SEAFOAM : COL_CERULEAN;
+            } else if (((si + vi) & 3) === 0) {
+              charIdx = rib > 0 ? CH_S_LOW : CH_APPROX;
+              colorIdx = shade > 0.55 ? COL_PRUSSIAN_LIGHT : COL_PRUSSIAN_MID;
+            }
+          } else if (vein < -0.68 && (si + vi) % 5 === 0) {
             charIdx = CH_COLON;
             colorIdx = COL_INDIGO_MID;
           }
         }
 
-        this.project3D(wx, wy, wz, this._projTmp);
-        const col = Math.round(this._projTmp.sx / stepX);
-        const row = Math.round(this._projTmp.sy / stepY);
+        if (charIdx >= 0 || isFoamCap || isInkOutline) {
+          this.project3D(wx, wy, wz, this._projTmp);
+          const col = Math.round(this._projTmp.sx * invStepX);
+          const row = Math.round(this._projTmp.sy * invStepY);
 
-        if (charIdx >= 0) {
-          const scale = clamp(this._projTmp.p * gBase * (isFoamCap ? 1.08 : 1.0), 0.34, 1.32);
-          this.plotCell(col, row, wz, charIdx, colorIdx, 0.96, glow, scale);
+          if (charIdx >= 0) {
+            const scale = clamp(this._projTmp.p * gBase * (isFoamCap ? 1.08 : 1.0), 0.34, 1.32);
+            this.plotCell(col, row, wz, charIdx, colorIdx, 0.96, glow, scale);
 
-          // Gap-fill only outer white foam crown & ink contour (along strips for foam cap, along v for contour)
-          if (isFoamCap || isInkOutline) {
-            if (prevRow >= 0 && Math.abs(row - prevRow) <= 5 && Math.abs(col - prevCol) <= 4) {
-              const rDiff = Math.max(Math.abs(row - prevRow), Math.abs(col - prevCol));
-              if (rDiff > 1) {
-                for (let step = 1; step < rDiff; step++) {
-                  const tStep = step / rDiff;
-                  this.plotCell(
-                    Math.round(lerp(prevCol, col, tStep)),
-                    Math.round(lerp(prevRow, row, tStep)),
-                    wz + 0.4,
-                    charIdx,
-                    colorIdx,
-                    0.96,
-                    false,
-                    scale
-                  );
-                }
-              }
-            }
-            if (isFoamCap) {
-              const sPrevC = this._prevWaveCol[vi];
-              const sPrevR = this._prevWaveRow[vi];
-              if (sPrevC >= 0 && Math.abs(col - sPrevC) <= 6 && Math.abs(row - sPrevR) <= 5) {
-                const cDiff = Math.max(Math.abs(col - sPrevC), Math.abs(row - sPrevR));
-                if (cDiff > 1) {
-                  for (let step = 1; step < cDiff; step++) {
-                    const tStep = step / cDiff;
+            // Gap-fill only outer white foam crown & ink contour (along strips for foam cap, along v for contour)
+            if (isFoamCap || isInkOutline) {
+              if (prevRow >= 0 && Math.abs(row - prevRow) <= 5 && Math.abs(col - prevCol) <= 4) {
+                const rDiff = Math.max(Math.abs(row - prevRow), Math.abs(col - prevCol));
+                if (rDiff > 1) {
+                  for (let step = 1; step < rDiff; step++) {
+                    const tStep = step / rDiff;
                     this.plotCell(
-                      Math.round(lerp(sPrevC, col, tStep)),
-                      Math.round(lerp(sPrevR, row, tStep)),
-                      wz + 0.5,
+                      Math.round(lerp(prevCol, col, tStep)),
+                      Math.round(lerp(prevRow, row, tStep)),
+                      wz + 0.4,
                       charIdx,
                       colorIdx,
                       0.96,
@@ -1455,13 +1622,40 @@ export class GreatWaveLayer {
                   }
                 }
               }
+              if (isFoamCap) {
+                const sPrevC = this._prevWaveCol[vi];
+                const sPrevR = this._prevWaveRow[vi];
+                if (sPrevC >= 0 && Math.abs(col - sPrevC) <= 6 && Math.abs(row - sPrevR) <= 5) {
+                  const cDiff = Math.max(Math.abs(col - sPrevC), Math.abs(row - sPrevR));
+                  if (cDiff > 1) {
+                    for (let step = 1; step < cDiff; step++) {
+                      const tStep = step / cDiff;
+                      this.plotCell(
+                        Math.round(lerp(sPrevC, col, tStep)),
+                        Math.round(lerp(sPrevR, row, tStep)),
+                        wz + 0.5,
+                        charIdx,
+                        colorIdx,
+                        0.96,
+                        false,
+                        scale
+                      );
+                    }
+                  }
+                }
+              }
             }
           }
+          this._prevWaveCol[vi] = col;
+          this._prevWaveRow[vi] = row;
+          prevCol = col;
+          prevRow = row;
+        } else {
+          this._prevWaveCol[vi] = -1;
+          this._prevWaveRow[vi] = -1;
+          prevCol = -1;
+          prevRow = -1;
         }
-        this._prevWaveCol[vi] = col;
-        this._prevWaveRow[vi] = row;
-        prevCol = col;
-        prevRow = row;
       }
 
       const tx = this._stripPrevX;
@@ -1489,6 +1683,12 @@ export class GreatWaveLayer {
 
     const ds = 1 / (sSteps - 1);
     const dv = 1 / (vSteps - 1);
+    const invStepX = 1 / stepX;
+    const invStepY = 1 / stepY;
+    const cosRStep = Math.cos(dv * 24.0);
+    const sinRStep = Math.sin(dv * 24.0);
+    const cosFStep = Math.cos(dv * 44.0);
+    const sinFStep = Math.sin(dv * 44.0);
 
     for (let si = 0; si < sSteps; si++) {
       const s = si * ds;
@@ -1499,7 +1699,8 @@ export class GreatWaveLayer {
       // Hoist s-invariant terms
       const heave = Math.sin(t * 0.96 - s * 3.1) * (9 + 6 * this.swellBoost);
       const swayX = Math.cos(t * 0.72 - s * 2.2) * 7;
-      const tri = Math.exp(-Math.pow((s - 0.52) / 0.21, 2));
+      const dTri = (s - 0.52) * (1 / 0.21);
+      const tri = Math.exp(-(dTri * dTri));
       const topX = lerp(-715, -35, s) + swayX;
       const topY = lerp(-115, -225, smoothstep(0.55, 1.0, s)) + tri * 165 + heave;
       const botX = lerp(-690, 5, s);
@@ -1510,26 +1711,26 @@ export class GreatWaveLayer {
       const foamEdge = 0.22 + 0.14 * tri + scallop;
       const sRibBias = -s * 9.0 + t * 2.3;
       const sFineBias = -s * 14.0 + t * 3.0;
+      let sinR = Math.sin(sRibBias);
+      let cosR = Math.cos(sRibBias);
+      let cosF = Math.cos(sFineBias);
+      let sinF = Math.sin(sFineBias);
 
       for (let vi = 0; vi < vSteps; vi++) {
         const v = vi * dv;
-        const bulge = this._vSinPi[vi];
-        const scoop = bulge * 16;
-        const wx = lerp(topX, botX, v) - scoop * 0.35;
-        const wy = lerp(topY, botY, v) + impY;
-        const wz = wzBase - bulge * 28;
+        const rib = sinR * 0.7 + cosF * 0.3;
+        const nSinR = sinR * cosRStep + cosR * sinRStep;
+        cosR = cosR * cosRStep - sinR * sinRStep;
+        sinR = nSinR;
+        const nCosF = cosF * cosFStep - sinF * sinFStep;
+        sinF = sinF * cosFStep + cosF * sinFStep;
+        cosF = nCosF;
 
-        this.project3D(wx, wy, wz, this._projTmp);
-        const col = Math.round(this._projTmp.sx / stepX);
-        const row = Math.round(this._projTmp.sy / stepY);
-
-        const rib = Math.sin(v * 24.0 + sRibBias) * 0.7 + Math.cos(v * 44.0 + sFineBias) * 0.3;
         const isFoam = v < foamEdge;
-
         let charIdx = -1;
         let colorIdx = COL_PRUSSIAN_DEEP;
         if (isFoam) {
-          charIdx = v < foamEdge * 0.52 ? CH_AT : (si + vi) % 2 === 0 ? CH_HASH : CH_S_CAP;
+          charIdx = v < foamEdge * 0.52 ? CH_AT : ((si + vi) & 1) === 0 ? CH_HASH : CH_S_CAP;
           colorIdx = v < foamEdge * 0.62 ? COL_FOAM_WHITE : COL_FOAM_ICE;
         } else if (v < foamEdge + 0.09) {
           charIdx = rib > 0 ? CH_S_LOW : CH_TILDE;
@@ -1540,61 +1741,77 @@ export class GreatWaveLayer {
         } else if (rib > 0.34) {
           charIdx = CH_PCT;
           colorIdx = COL_CERULEAN;
-        } else if (rib > 0.22 && ((si + vi) % 4) === 0) {
+        } else if (rib > 0.22 && ((si + vi) & 3) === 0) {
           charIdx = CH_APPROX;
           colorIdx = COL_PRUSSIAN_LIGHT;
         }
 
-        if (charIdx >= 0) {
-          const scale = clamp(this._projTmp.p * gBase * 1.02, 0.35, 1.32);
-          this.plotCell(col, row, wz, charIdx, colorIdx, 0.96, false, scale);
+        const isLastV = vi === vSteps - 1;
+        if (charIdx >= 0 || isLastV) {
+          const bulge = this._vSinPi[vi];
+          const scoop = bulge * 16;
+          const wx = topX + (botX - topX) * v - scoop * 0.35;
+          const wy = topY + (botY - topY) * v + impY;
+          const wz = wzBase - bulge * 28;
 
-          if (isFoam || colorIdx === COL_INK) {
-            if (lastRow >= 0 && Math.abs(row - lastRow) <= 5 && Math.abs(col - lastCol) <= 4) {
-              const rDiff = Math.max(Math.abs(row - lastRow), Math.abs(col - lastCol));
-              if (rDiff > 1) {
-                for (let step = 1; step < rDiff; step++) {
-                  const tStep = step / rDiff;
-                  this.plotCell(
-                    Math.round(lerp(lastCol, col, tStep)),
-                    Math.round(lerp(lastRow, row, tStep)),
-                    wz + 0.4,
-                    charIdx,
-                    colorIdx,
-                    0.96,
-                    false,
-                    scale
-                  );
+          this.project3D(wx, wy, wz, this._projTmp);
+          const col = Math.round(this._projTmp.sx * invStepX);
+          const row = Math.round(this._projTmp.sy * invStepY);
+
+          if (charIdx >= 0) {
+            const scale = clamp(this._projTmp.p * gBase * 1.02, 0.35, 1.32);
+            this.plotCell(col, row, wz, charIdx, colorIdx, 0.96, false, scale);
+
+            if (isFoam || colorIdx === COL_INK) {
+              if (lastRow >= 0 && Math.abs(row - lastRow) <= 5 && Math.abs(col - lastCol) <= 4) {
+                const rDiff = Math.max(Math.abs(row - lastRow), Math.abs(col - lastCol));
+                if (rDiff > 1) {
+                  for (let step = 1; step < rDiff; step++) {
+                    const tStep = step / rDiff;
+                    this.plotCell(
+                      Math.round(lerp(lastCol, col, tStep)),
+                      Math.round(lerp(lastRow, row, tStep)),
+                      wz + 0.4,
+                      charIdx,
+                      colorIdx,
+                      0.96,
+                      false,
+                      scale
+                    );
+                  }
                 }
               }
-            }
-            const sPrevC = this._prevWaveCol[vi];
-            const sPrevR = this._prevWaveRow[vi];
-            if (sPrevC >= 0 && Math.abs(col - sPrevC) <= 5 && Math.abs(row - sPrevR) <= 4) {
-              const cDiff = Math.max(Math.abs(col - sPrevC), Math.abs(row - sPrevR));
-              if (cDiff > 1) {
-                for (let step = 1; step < cDiff; step++) {
-                  const tStep = step / cDiff;
-                  this.plotCell(
-                    Math.round(lerp(sPrevC, col, tStep)),
-                    Math.round(lerp(sPrevR, row, tStep)),
-                    wz + 0.5,
-                    charIdx,
-                    colorIdx,
-                    0.96,
-                    false,
-                    scale
-                  );
+              const sPrevC = this._prevWaveCol[vi];
+              const sPrevR = this._prevWaveRow[vi];
+              if (sPrevC >= 0 && Math.abs(col - sPrevC) <= 5 && Math.abs(row - sPrevR) <= 4) {
+                const cDiff = Math.max(Math.abs(col - sPrevC), Math.abs(row - sPrevR));
+                if (cDiff > 1) {
+                  for (let step = 1; step < cDiff; step++) {
+                    const tStep = step / cDiff;
+                    this.plotCell(
+                      Math.round(lerp(sPrevC, col, tStep)),
+                      Math.round(lerp(sPrevR, row, tStep)),
+                      wz + 0.5,
+                      charIdx,
+                      colorIdx,
+                      0.96,
+                      false,
+                      scale
+                    );
+                  }
                 }
               }
             }
           }
+          this._prevWaveCol[vi] = col;
+          this._prevWaveRow[vi] = row;
+          lastRow = row;
+          lastCol = col;
+          lastWz = wz;
+        } else {
+          this._prevWaveCol[vi] = -1;
+          this._prevWaveRow[vi] = -1;
         }
-        this._prevWaveCol[vi] = col;
-        this._prevWaveRow[vi] = row;
-        lastRow = row;
-        lastCol = col;
-        lastWz = wz;
       }
 
       // Selective carved woodblock ribs down to bottom edge (base polygon fills Prussian body)
@@ -1623,6 +1840,12 @@ export class GreatWaveLayer {
 
     const ds = 1 / (sSteps - 1);
     const dv = 1 / (vSteps - 1);
+    const invStepX = 1 / stepX;
+    const invStepY = 1 / stepY;
+    const cosRStep = Math.cos(dv * 24.0);
+    const sinRStep = Math.sin(dv * 24.0);
+    const cosFStep = Math.cos(dv * 44.0);
+    const sinFStep = Math.sin(dv * 44.0);
 
     for (let si = 0; si < sSteps; si++) {
       const s = si * ds;
@@ -1642,22 +1865,22 @@ export class GreatWaveLayer {
       const foamEdge = 0.13 + 0.14 * smoothstep(0.55, 1.0, s) + scallop;
       const sRibBias = s * 10.0 - t * 2.2;
       const sFineBias = s * 16.0 - t * 2.8;
+      let sinR = Math.sin(sRibBias);
+      let cosR = Math.cos(sRibBias);
+      let cosF = Math.cos(sFineBias);
+      let sinF = Math.sin(sFineBias);
 
       for (let vi = 0; vi < vSteps; vi++) {
         const v = vi * dv;
-        const bulge = this._vSinPi[vi];
-        const curl = bulge * s * 26;
-        const wx = lerp(crestX, baseX, v) - curl;
-        const wy = lerp(crestY, baseY, v) + impY;
-        const wz = wzBase - bulge * 22 + v * 28;
+        const rib = sinR * 0.7 + cosF * 0.3;
+        const nSinR = sinR * cosRStep + cosR * sinRStep;
+        cosR = cosR * cosRStep - sinR * sinRStep;
+        sinR = nSinR;
+        const nCosF = cosF * cosFStep - sinF * sinFStep;
+        sinF = sinF * cosFStep + cosF * sinFStep;
+        cosF = nCosF;
 
-        this.project3D(wx, wy, wz, this._projTmp);
-        const col = Math.round(this._projTmp.sx / stepX);
-        const row = Math.round(this._projTmp.sy / stepY);
-
-        const rib = Math.sin(v * 24.0 + sRibBias) * 0.7 + Math.cos(v * 44.0 + sFineBias) * 0.3;
         const isFoam = v < foamEdge;
-
         let charIdx = -1;
         let colorIdx = COL_PRUSSIAN_DEEP;
         if (isFoam) {
@@ -1672,61 +1895,77 @@ export class GreatWaveLayer {
         } else if (rib > 0.32) {
           charIdx = CH_APPROX;
           colorIdx = COL_CERULEAN;
-        } else if (rib > 0.20 && ((si + vi) % 4) === 0) {
+        } else if (rib > 0.20 && ((si + vi) & 3) === 0) {
           charIdx = CH_S_LOW;
           colorIdx = COL_PRUSSIAN_MID;
         }
 
-        if (charIdx >= 0) {
-          const scale = clamp(this._projTmp.p * gBase * 1.0, 0.34, 1.28);
-          this.plotCell(col, row, wz, charIdx, colorIdx, 0.96, false, scale);
+        const isLastV = vi === vSteps - 1;
+        if (charIdx >= 0 || isLastV) {
+          const bulge = this._vSinPi[vi];
+          const curl = bulge * s * 26;
+          const wx = crestX + (baseX - crestX) * v - curl;
+          const wy = crestY + (baseY - crestY) * v + impY;
+          const wz = wzBase - bulge * 22 + v * 28;
 
-          if (isFoam || colorIdx === COL_INK) {
-            if (lastRow >= 0 && Math.abs(row - lastRow) <= 5 && Math.abs(col - lastCol) <= 4) {
-              const rDiff = Math.max(Math.abs(row - lastRow), Math.abs(col - lastCol));
-              if (rDiff > 1) {
-                for (let step = 1; step < rDiff; step++) {
-                  const tStep = step / rDiff;
-                  this.plotCell(
-                    Math.round(lerp(lastCol, col, tStep)),
-                    Math.round(lerp(lastRow, row, tStep)),
-                    wz + 0.5,
-                    charIdx,
-                    colorIdx,
-                    0.96,
-                    false,
-                    scale
-                  );
+          this.project3D(wx, wy, wz, this._projTmp);
+          const col = Math.round(this._projTmp.sx * invStepX);
+          const row = Math.round(this._projTmp.sy * invStepY);
+
+          if (charIdx >= 0) {
+            const scale = clamp(this._projTmp.p * gBase * 1.0, 0.34, 1.28);
+            this.plotCell(col, row, wz, charIdx, colorIdx, 0.96, false, scale);
+
+            if (isFoam || colorIdx === COL_INK) {
+              if (lastRow >= 0 && Math.abs(row - lastRow) <= 5 && Math.abs(col - lastCol) <= 4) {
+                const rDiff = Math.max(Math.abs(row - lastRow), Math.abs(col - lastCol));
+                if (rDiff > 1) {
+                  for (let step = 1; step < rDiff; step++) {
+                    const tStep = step / rDiff;
+                    this.plotCell(
+                      Math.round(lerp(lastCol, col, tStep)),
+                      Math.round(lerp(lastRow, row, tStep)),
+                      wz + 0.5,
+                      charIdx,
+                      colorIdx,
+                      0.96,
+                      false,
+                      scale
+                    );
+                  }
                 }
               }
-            }
-            const sPrevC = this._prevWaveCol[vi];
-            const sPrevR = this._prevWaveRow[vi];
-            if (sPrevC >= 0 && Math.abs(col - sPrevC) <= 5 && Math.abs(row - sPrevR) <= 4) {
-              const cDiff = Math.max(Math.abs(col - sPrevC), Math.abs(row - sPrevR));
-              if (cDiff > 1) {
-                for (let step = 1; step < cDiff; step++) {
-                  const tStep = step / cDiff;
-                  this.plotCell(
-                    Math.round(lerp(sPrevC, col, tStep)),
-                    Math.round(lerp(sPrevR, row, tStep)),
-                    wz + 0.6,
-                    charIdx,
-                    colorIdx,
-                    0.96,
-                    false,
-                    scale
-                  );
+              const sPrevC = this._prevWaveCol[vi];
+              const sPrevR = this._prevWaveRow[vi];
+              if (sPrevC >= 0 && Math.abs(col - sPrevC) <= 5 && Math.abs(row - sPrevR) <= 4) {
+                const cDiff = Math.max(Math.abs(col - sPrevC), Math.abs(row - sPrevR));
+                if (cDiff > 1) {
+                  for (let step = 1; step < cDiff; step++) {
+                    const tStep = step / cDiff;
+                    this.plotCell(
+                      Math.round(lerp(sPrevC, col, tStep)),
+                      Math.round(lerp(sPrevR, row, tStep)),
+                      wz + 0.6,
+                      charIdx,
+                      colorIdx,
+                      0.96,
+                      false,
+                      scale
+                    );
+                  }
                 }
               }
             }
           }
+          this._prevWaveCol[vi] = col;
+          this._prevWaveRow[vi] = row;
+          lastRow = row;
+          lastCol = col;
+          lastWz = wz;
+        } else {
+          this._prevWaveCol[vi] = -1;
+          this._prevWaveRow[vi] = -1;
         }
-        this._prevWaveCol[vi] = col;
-        this._prevWaveRow[vi] = row;
-        lastRow = row;
-        lastCol = col;
-        lastWz = wz;
       }
 
       if (lastCol >= 0 && lastRow >= 0 && lastRow < rows - 1) {
@@ -1741,10 +1980,11 @@ export class GreatWaveLayer {
   }
 
   rasterizeClaws(t, ecoActive) {
-    const stepX = this.stepX;
-    const stepY = this.stepY;
+    const invStepX = 1 / this.stepX;
+    const invStepY = 1 / this.stepY;
     const gBase = this.baseGlyphScale;
-    const segCount = ecoActive ? 7 : 10;
+    const segLut = ecoActive ? CLAW_SEG_LUT_7 : CLAW_SEG_LUT_10;
+    const segCount = segLut.length;
 
     for (let i = 0; i < WAVE_CLAW_COUNT; i++) {
       const c = CLAW_SPECS[i];
@@ -1760,24 +2000,24 @@ export class GreatWaveLayer {
       for (let f = 0; f < c.forks; f++) {
         const forkBias = c.forks === 1 ? 0 : (f / (c.forks - 1) - 0.5) * 0.62;
         const fReach = c.reach * (1 - Math.abs(forkBias) * 0.24);
-        const fDrop = c.drop + forkBias * 22;
+        const fDropCurl = (c.drop + forkBias * 22) * c.curl;
+        const zFork = this._surfTmp.wz + c.zOff + forkBias * 10;
 
         let pCol = -1;
         let pRow = -1;
         for (let k = 0; k < segCount; k++) {
-          const u = k / (segCount - 1);
-          const arch = Math.sin(u * Math.PI * 0.68) * 18;
-          const hook = Math.pow(u, 2.2) * fDrop * c.curl * 0.48;
-          const wx = this._surfTmp.wx + u * fReach + whip * u - Math.pow(u, 3.0) * 6 * c.curl;
-          const wy = this._surfTmp.wy + arch - hook + lift * u * 0.65;
-          const wz = this._surfTmp.wz + c.zOff + Math.sin(u * Math.PI) * -6 + forkBias * 10;
+          const seg = segLut[k];
+          const u = seg.u;
+          const wx = this._surfTmp.wx + u * (fReach + whip) - seg.uPow3 * c.curl;
+          const wy = this._surfTmp.wy + seg.arch - seg.uPow22 * fDropCurl + lift * u * 0.65;
+          const wz = zFork + seg.zSin;
 
           this.project3D(wx, wy, wz, this._projTmp);
-          const col = Math.round(this._projTmp.sx / stepX);
-          const row = Math.round(this._projTmp.sy / stepY);
-          const ch = u < 0.30 ? CH_AT : u < 0.56 ? CH_HASH : u < 0.78 ? CH_STAR : u < 0.92 ? CH_C : CH_O_LOW;
-          const colorIdx = u < 0.74 ? COL_FOAM_WHITE : COL_FOAM_ICE;
-          const scale = clamp(this._projTmp.p * gBase * (1.12 - u * 0.22), 0.36, 1.28);
+          const col = Math.round(this._projTmp.sx * invStepX);
+          const row = Math.round(this._projTmp.sy * invStepY);
+          const ch = seg.ch;
+          const colorIdx = seg.colorIdx;
+          const scale = clamp(this._projTmp.p * gBase * seg.scaleMult, 0.36, 1.28);
 
           // Alternate dark ink outline and aqua foam halo across claw segments to avoid stacked per-vertex draws.
           if ((k & 1) === 0 && u < 0.48) {
@@ -1811,32 +2051,34 @@ export class GreatWaveLayer {
   }
 
   rasterizeBoat(bi, t, ecoActive) {
-    const stepX = this.stepX;
-    const stepY = this.stepY;
+    const invStepX = 1 / this.stepX;
+    const invStepY = 1 / this.stepY;
     const gBase = this.baseGlyphScale;
-    const stations = ecoActive ? 24 : 48;
+    const stLut = ecoActive ? BOAT_ST_LUT_24 : BOAT_ST_LUT_48;
+    const stations = stLut.length;
 
     const b = this.boats[bi];
     const cosP = Math.cos(b.pitch);
     const sinP = Math.sin(b.pitch);
 
     for (let st = 0; st < stations; st++) {
-      const u = (st / (stations - 1)) * 2 - 1;
-      const sheer = Math.pow(Math.abs(u), 2.1) * (u * b.dir > 0 ? 34 : 22);
-      const hullWidth = (1 - Math.pow(Math.abs(u), 2.4) * 0.78) * b.hullDepth;
+      const entry = stLut[st];
+      const u = entry.u;
+      const sheer = entry.absU21 * (u * b.dir > 0 ? 34 : 22);
+      const hullWidth = entry.hullFactor * b.hullDepth;
       const localX = u * b.halfLen;
-      const isRib = st % 8 === 0 && Math.abs(u) < 0.72;
+      const isRib = entry.isRib;
 
       for (let k = 0; k < 7; k++) {
-        const kv = k / 6;
+        const kv = k * (1 / 6);
         const localY = sheer - kv * hullWidth;
         const wx = b.wx + localX * cosP - localY * sinP;
         const wy = b.wy + localX * sinP + localY * cosP;
         const wz = b.wz - (1 - kv) * 4;
 
         this.project3D(wx, wy, wz, this._projTmp);
-        const col = Math.round(this._projTmp.sx / stepX);
-        const row = Math.round(this._projTmp.sy / stepY);
+        const col = Math.round(this._projTmp.sx * invStepX);
+        const row = Math.round(this._projTmp.sy * invStepY);
         const ch =
           k === 0
             ? CH_EQ
@@ -1917,21 +2159,35 @@ export class GreatWaveLayer {
     const stepX = this.stepX;
     const stepY = this.stepY;
     const cols = this.cols;
+    const invCols = 1 / cols;
     const wHalf = this.width * 0.5;
     const hUiCenter = this.height * 0.48;
     const count = this._touchedCount;
     this._lastShadedCount += count;
 
+    const useIndexed = typeof atlas.drawGlyphIndexed === 'function' && !atlas.hasCustomDrawGlyph();
+    if (useIndexed) {
+      this.ensureAtlasMaps(atlas);
+    }
+    const charAtlas = this._waveCharAtlasIdx;
+    const colorAtlas = this._waveColorAtlasIdx;
+    const touched = this._touchedIndices;
+    const charIdxBuf = this._charIdxBuf;
+    const colorIdxBuf = this._colorIdxBuf;
+    const alphaBuf = this._alphaBuf;
+    const glowBuf = this._glowBuf;
+    const scaleBuf = this._scaleBuf;
+
     let lastAlpha = -1;
     for (let i = 0; i < count; i++) {
-      const idx = this._touchedIndices[i];
-      const row = Math.floor(idx / cols);
+      const idx = touched[i];
+      const row = (idx * invCols) | 0;
       const col = idx - row * cols;
       const sx = col * stepX;
       const sy = row * stepY;
 
-      const colorIdx = this._colorIdxBuf[idx];
-      let alpha = this._alphaBuf[idx];
+      const colorIdx = colorIdxBuf[idx];
+      let alpha = alphaBuf[idx];
 
       // Preserve crisp readability for central clock, search bar & hint
       const cxDist = Math.abs(sx - wHalf);
@@ -1945,15 +2201,31 @@ export class GreatWaveLayer {
         ctx.globalAlpha = alpha;
         lastAlpha = alpha;
       }
-      atlas.drawGlyph(
-        ctx,
-        WAVE_CHARS[this._charIdxBuf[idx]],
-        WAVE_COLORS[colorIdx],
-        !ecoActive && this._glowBuf[idx] === 1,
-        sx,
-        sy,
-        this._scaleBuf[idx]
-      );
+      if (useIndexed) {
+        const cIdx = charAtlas[charIdxBuf[idx]];
+        const rIdx = colorAtlas[colorIdx];
+        if (cIdx >= 0 && rIdx >= 0) {
+          atlas.drawGlyphIndexed(
+            ctx,
+            cIdx,
+            rIdx,
+            !ecoActive && glowBuf[idx] === 1,
+            sx,
+            sy,
+            scaleBuf[idx]
+          );
+        }
+      } else {
+        atlas.drawGlyph(
+          ctx,
+          WAVE_CHARS[charIdxBuf[idx]],
+          WAVE_COLORS[colorIdx],
+          !ecoActive && glowBuf[idx] === 1,
+          sx,
+          sy,
+          scaleBuf[idx]
+        );
+      }
     }
   }
 
@@ -1981,11 +2253,15 @@ export class GreatWaveLayer {
     this.ensureZBuffer(ecoActive);
     const atmosScale = this.baseGlyphScale;
     let lastAtmosAlpha = 1;
-    for (let i = 0; i < HOLLOW_MIST_COUNT; i++) {
+    const mistStep = ecoActive ? 2 : 1;
+    for (let i = 0; i < HOLLOW_MIST_COUNT; i += mistStep) {
       const m = this.hollowMist[i];
       const driftX = m.wx + Math.sin(time * m.speed + m.phase) * 14;
       const driftY = m.wy + Math.cos(time * m.speed * 0.8 + m.phase) * 9;
       this.project3D(driftX, driftY, m.wz, this._projTmp);
+      const sx = this._projTmp.sx;
+      const sy = this._projTmp.sy;
+      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
       const alpha = (0.34 + 0.36 * Math.sin(time * 1.4 + m.phase)) * (m.bright ? 1.0 : 0.75);
       if (alpha <= 0.04) continue;
       if (Math.abs(alpha - lastAtmosAlpha) > 0.03) {
@@ -1997,8 +2273,8 @@ export class GreatWaveLayer {
         m.char,
         m.bright ? 'waveFoamWhite' : 'waveFoamIce',
         false,
-        this._projTmp.sx,
-        this._projTmp.sy,
+        sx,
+        sy,
         clamp(this._projTmp.p * atmosScale * 0.92, 0.32, 0.92)
       );
     }
@@ -2049,6 +2325,9 @@ export class GreatWaveLayer {
       const alpha = Math.sin(clamp(lifeT, 0, 1) * Math.PI) * 0.92;
       if (alpha <= 0.04) continue;
       this.project3D(sp.wx, sp.wy, sp.wz, this._projTmp);
+      const sx = this._projTmp.sx;
+      const sy = this._projTmp.sy;
+      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
       if (Math.abs(alpha - lastAtmosAlpha) > 0.03) {
         ctx.globalAlpha = alpha;
         lastAtmosAlpha = alpha;
@@ -2058,22 +2337,26 @@ export class GreatWaveLayer {
         sp.char,
         sp.colorKey,
         !ecoActive && sp.glow,
-        this._projTmp.sx,
-        this._projTmp.sy,
+        sx,
+        sy,
         clamp(this._projTmp.p * atmosScale * (1.06 - lifeT * 0.22), 0.34, 1.16)
       );
     }
 
     // 5. Pomodoro 25s Tempest Tide coastal sakura & seafoam sparkles
     const tempests = this.tempestPool.items;
+    const tempestStep = ecoActive ? 2 : 1;
     lastAtmosAlpha = -1;
-    for (let i = 0; i < TEMPEST_POOL_SIZE; i++) {
+    for (let i = 0; i < TEMPEST_POOL_SIZE; i += tempestStep) {
       const tp = tempests[i];
       if (!tp.active) continue;
       const lifeT = tp.age / tp.life;
       const alpha = Math.sin(clamp(lifeT, 0, 1) * Math.PI) * 0.9;
       if (alpha <= 0.04) continue;
       this.project3D(tp.wx, tp.wy, tp.wz, this._projTmp);
+      const sx = this._projTmp.sx;
+      const sy = this._projTmp.sy;
+      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
       if (Math.abs(alpha - lastAtmosAlpha) > 0.03) {
         ctx.globalAlpha = alpha;
         lastAtmosAlpha = alpha;
@@ -2083,8 +2366,8 @@ export class GreatWaveLayer {
         tp.char,
         tp.colorKey,
         !ecoActive && !tp.isPetal,
-        this._projTmp.sx,
-        this._projTmp.sy,
+        sx,
+        sy,
         clamp(this._projTmp.p * this.perspScale * (tp.isPetal ? 0.85 : 0.72), 0.48, 1.14)
       );
     }

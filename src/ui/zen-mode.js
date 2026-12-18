@@ -4,6 +4,8 @@ export function createZenController(options) {
   let enabled = false;
   let toastTimer = null;
   let zenPeekTimer = null;
+  let lastPeekTs = 0;
+  let peekActive = false;
   const defaultToastNodes = zenToast ? Array.from(zenToast.childNodes).map((n) => n.cloneNode(true)) : [];
 
   function restoreDefaultToast() {
@@ -57,9 +59,16 @@ export function createZenController(options) {
     if (!enabled) return;
     const nearTopRight = e.clientX > window.innerWidth - 360 && e.clientY < 110;
     if (nearTopRight) {
-      document.body.classList.add('zen-ui-peek');
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (peekActive && now - lastPeekTs < 250) return;
+      lastPeekTs = now;
+      if (!peekActive) {
+        peekActive = true;
+        document.body.classList.add('zen-ui-peek');
+      }
       clearTimeout(zenPeekTimer);
       zenPeekTimer = setTimeout(() => {
+        peekActive = false;
         document.body.classList.remove('zen-ui-peek');
       }, 1600);
     }

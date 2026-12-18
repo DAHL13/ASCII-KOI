@@ -268,29 +268,34 @@ export function syncPullAll(handlers = {}) {
     DAILY_FOCUS_STORAGE_KEY
   ];
 
+  let handled = false;
+  const writeIfChanged = (key, serialized) => {
+    try {
+      if (localStorage.getItem(key) !== serialized) {
+        localStorage.setItem(key, serialized);
+      }
+    } catch (_) {}
+  };
+
   const handleItems = (items) => {
+    if (handled) return;
+    handled = true;
     if (!items || typeof items !== 'object') return;
     if (items[PREFS_STORAGE_KEY] !== undefined) {
       const nextPrefs = normalizePrefs(items[PREFS_STORAGE_KEY]);
-      try {
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(nextPrefs));
-      } catch (_) {}
+      writeIfChanged(PREFS_STORAGE_KEY, JSON.stringify(nextPrefs));
       if (handlers.onPrefs) handlers.onPrefs(nextPrefs);
     }
     if (items[STONES_STORAGE_KEY] !== undefined) {
       const nextStones = sanitizeStoneArray(items[STONES_STORAGE_KEY]);
       if (nextStones !== null) {
-        try {
-          localStorage.setItem(STONES_STORAGE_KEY, JSON.stringify(nextStones));
-        } catch (_) {}
+        writeIfChanged(STONES_STORAGE_KEY, JSON.stringify(nextStones));
         if (handlers.onStones) handlers.onStones(nextStones);
       }
     }
     if (items[CUSTOM_BANGS_STORAGE_KEY] !== undefined) {
       const nextBangs = sanitizeCustomBangArray(items[CUSTOM_BANGS_STORAGE_KEY]);
-      try {
-        localStorage.setItem(CUSTOM_BANGS_STORAGE_KEY, JSON.stringify(nextBangs));
-      } catch (_) {}
+      writeIfChanged(CUSTOM_BANGS_STORAGE_KEY, JSON.stringify(nextBangs));
       if (handlers.onCustomBangs) handlers.onCustomBangs(nextBangs);
     }
     if (items[DAILY_FOCUS_STORAGE_KEY] !== undefined) {
@@ -298,9 +303,7 @@ export function syncPullAll(handlers = {}) {
         typeof items[DAILY_FOCUS_STORAGE_KEY] === 'string'
           ? items[DAILY_FOCUS_STORAGE_KEY].trim().slice(0, MAX_DAILY_FOCUS_LEN)
           : '';
-      try {
-        localStorage.setItem(DAILY_FOCUS_STORAGE_KEY, nextFocus);
-      } catch (_) {}
+      writeIfChanged(DAILY_FOCUS_STORAGE_KEY, nextFocus);
       if (handlers.onDailyFocus) handlers.onDailyFocus(nextFocus);
     }
   };

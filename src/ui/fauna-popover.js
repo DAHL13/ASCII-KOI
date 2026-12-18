@@ -175,8 +175,28 @@ export function createFaunaPopoverController(options) {
     });
   });
 
+  let sliderPersistTimer = null;
+  const flushSliderPersist = () => {
+    if (sliderPersistTimer !== null) {
+      clearTimeout(sliderPersistTimer);
+      sliderPersistTimer = null;
+      onFishCountChange(fishSlider.value, true);
+    }
+  };
+
   fishSlider.addEventListener('input', (e) => {
-    onFishCountChange(e.target.value);
+    onFishCountChange(e.target.value, false);
+    clearTimeout(sliderPersistTimer);
+    sliderPersistTimer = setTimeout(() => {
+      sliderPersistTimer = null;
+      onFishCountChange(fishSlider.value, true);
+    }, 250);
+  });
+
+  fishSlider.addEventListener('change', () => {
+    clearTimeout(sliderPersistTimer);
+    sliderPersistTimer = null;
+    onFishCountChange(fishSlider.value, true);
   });
 
   const onDocClick = (e) => {
@@ -184,8 +204,13 @@ export function createFaunaPopoverController(options) {
       setOpen(false);
     }
   };
+  let resizeRafId = null;
   const onResize = () => {
-    if (!faunaPopover.hidden) positionPopover();
+    if (faunaPopover.hidden || resizeRafId !== null) return;
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      if (!faunaPopover.hidden) positionPopover();
+    });
   };
   document.addEventListener('click', onDocClick);
   window.addEventListener('resize', onResize);
@@ -197,6 +222,11 @@ export function createFaunaPopoverController(options) {
     syncFishCountAccessibility,
     updateFaunaTriggerLabel,
     destroy() {
+      flushSliderPersist();
+      if (resizeRafId !== null) {
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = null;
+      }
       document.removeEventListener('click', onDocClick);
       window.removeEventListener('resize', onResize);
     }

@@ -223,3 +223,36 @@
     -webkit-backdrop-filter: none !important;
   }
 }
+
+html[data-eco="true"] {
+  --surface-menubar: rgba(16, 18, 24, 0.88);
+  --surface-dock: rgba(20, 22, 28, 0.86);
+  --surface-spotlight: rgba(24, 26, 32, 0.86);
+  --surface-spotlight-focus: rgba(30, 32, 40, 0.94);
+  --surface-widget: rgba(20, 22, 28, 0.88);
+  --surface-sheet: rgba(22, 24, 30, 0.96);
+  --surface-modal-sheet: rgba(22, 24, 30, 0.97);
+}
+
+html[data-eco="true"] .top-bar,
+html[data-eco="true"] .control-pill,
+html[data-eco="true"] .search-form,
+html[data-eco="true"] .bang-suggestions,
+html[data-eco="true"] .daily-focus-input,
+html[data-eco="true"] .river-stones-dock,
+html[data-eco="true"] .river-stone,
+html[data-eco="true"] .stone-ctrl-btn,
+html[data-eco="true"] .pomodoro-widget,
+html[data-eco="true"] .fauna-popover,
+html[data-eco="true"] .biome-popover,
+html[data-eco="true"] .zen-exit-btn,
+html[data-eco="true"] .zen-wallpaper-btn,
+html[data-eco="true"] .zen-toast,
+html[data-eco="true"] .perf-badge,
+html[data-eco="true"] .stone-modal,
+html[data-eco="true"] .stone-modal-card,
+html[data-eco="true"] .settings-modal,
+html[data-eco="true"] .settings-modal-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

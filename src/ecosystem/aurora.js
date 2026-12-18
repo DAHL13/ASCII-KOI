@@ -48,6 +48,60 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+const AURORA_LUT_SIZE = 256;
+const VPROFILE_LUT = new Float32Array(AURORA_LUT_SIZE + 1);
+const EXP_TONE_92_LUT = new Float32Array(AURORA_LUT_SIZE + 1);
+const EXP_TONE_98_LUT = new Float32Array(AURORA_LUT_SIZE + 1);
+for (let i = 0; i <= AURORA_LUT_SIZE; i++) {
+  const hNorm = i / AURORA_LUT_SIZE;
+  const r = hNorm / 0.14;
+  const lowerRim = Math.exp(-(r * r)) * 0.56;
+  const bodyFade = Math.pow(1 - hNorm, 1.18) * smoothstep(-0.02, 0.06, hNorm) * smoothstep(1.0, 0.68, hNorm);
+  VPROFILE_LUT[i] = bodyFade + lowerRim;
+
+  const raw = (i / AURORA_LUT_SIZE) * 6.0;
+  EXP_TONE_92_LUT[i] = 1 - Math.exp(-raw * 0.92);
+  EXP_TONE_98_LUT[i] = 1 - Math.exp(-raw * 0.98);
+}
+const INV_RAW_MAX = AURORA_LUT_SIZE / 6.0;
+
+function createOffscreen(w, h) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(w, h);
+  }
+  const el = document.createElement('canvas');
+  el.width = w;
+  el.height = h;
+  return el;
+}
+
+let PLUME_SPRITES = null;
+let HORIZON_SPRITE = null;
+
+function ensureAuroraGlowSprites() {
+  if (PLUME_SPRITES) return;
+  PLUME_SPRITES = RIBBON_SPECS.map((spec) => {
+    const c = createOffscreen(64, 64);
+    const gctx = c.getContext('2d');
+    const g = gctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+    g.addColorStop(0, spec.glowColor);
+    g.addColorStop(0.45, spec.glowMid);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    gctx.fillStyle = g;
+    gctx.fillRect(0, 0, 64, 64);
+    return c;
+  });
+  const hc = createOffscreen(128, 128);
+  const hctx = hc.getContext('2d');
+  const hg = hctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+  hg.addColorStop(0, 'rgba(52, 211, 153, 0.14)');
+  hg.addColorStop(0.55, 'rgba(13, 148, 136, 0.065)');
+  hg.addColorStop(1, 'rgba(2, 7, 18, 0)');
+  hctx.fillStyle = hg;
+  hctx.fillRect(0, 0, 128, 128);
+  HORIZON_SPRITE = hc;
+}
+
 export class AuroraLayer {
   constructor(width, height) {
     this.width = Math.max(1, width);
@@ -82,8 +136,11 @@ export class AuroraLayer {
     this._terrainCanvas = null;
     this._terrainW = 0;
     this._terrainH = 0;
+    this._terrainTopY = 0;
+    this._terrainCropH = 0;
     this._terrainDpr = 0;
     this._terrainEco = null;
+    this._terrainGlyphStyle = '';
 
     // Reusable typed-array sky accumulator buffers (zero per-frame allocations)
     this._frameTag = 0;
@@ -93,16 +150,19 @@ export class AuroraLayer {
     this._intensityBuf = new Float32Array(0);
     this._altSumBuf = new Float32Array(0);
     this._foldSumBuf = new Float32Array(0);
-    this._rayPhaseBuf = new Float32Array(0);
+    this._uiAttenBuf = new Float32Array(0);
 
-    // Pre-allocated scratch buffers for ribbon sampling & soft volumetric back-glow
-    this._glowCount = 26;
-    this._glowBaseX = new Float32Array(this._glowCount);
-    this._glowBaseY = new Float32Array(this._glowCount);
-    this._glowTopX = new Float32Array(this._glowCount);
-    this._glowTopY = new Float32Array(this._glowCount);
     this._sampleA = { x: 0, y: 0, rayH: 0, fold: 0, pillar: 0 };
     this._sampleB = { x: 0, y: 0, rayH: 0, fold: 0, pillar: 0 };
+    this._visibleStars = [];
+    this._visibleMilkyDust = [];
+    this._atlasIdxRef = null;
+    this._cFloor = null;
+    this._cStream = null;
+    this._cVeil = null;
+    this._cCrown = null;
+    this._cWater = null;
+    this._colIdx = null;
 
     this.motePool = new ObjectPool(MOTE_POOL_SIZE, () => ({
       active: false,
@@ -131,6 +191,15 @@ export class AuroraLayer {
 
   setPointer() {
     // Arctic sky intentionally ignores pointer hover trails
+  }
+
+  disposeCaches() {
+    if (this._terrainCanvas) {
+      this._terrainCanvas.width = 0;
+      this._terrainCanvas.height = 0;
+      this._terrainCanvas = null;
+      this._terrainW = 0;
+    }
   }
 
   resize(width, height) {
@@ -193,17 +262,34 @@ export class AuroraLayer {
       this._intensityBuf = new Float32Array(skyCells);
       this._altSumBuf = new Float32Array(skyCells);
       this._foldSumBuf = new Float32Array(skyCells);
-      this._rayPhaseBuf = new Float32Array(skyCells);
+      this._uiAttenBuf = new Float32Array(skyCells);
       this._frameTag = 0;
+    }
+
+    const wHalf = w * 0.5;
+    const hUiCenter = h * 0.49;
+    for (let row = 0; row < this.skyRows; row++) {
+      const uy = (row * this.stepY - hUiCenter) / 195;
+      const uy2 = uy * uy;
+      const rowOff = row * this.cols;
+      for (let col = 0; col < this.cols; col++) {
+        const ux = (col * this.stepX - wHalf) / 320;
+        const r2 = ux * ux + uy2;
+        this._uiAttenBuf[rowOff + col] = r2 < 1 ? lerp(0.24, 1.0, smoothstep(0.14, 1.0, r2)) : 1.0;
+      }
     }
 
     this.farRidgeY = new Array(this.cols);
     this.nearRidgeY = new Array(this.cols);
+    let minFarY = this.shoreY;
     for (let c = 0; c < this.cols; c++) {
       const nx = clamp((c * this.stepX) / Math.max(1, w), 0, 1);
-      this.farRidgeY[c] = this.evalFarRidge(nx, h);
+      const fy = this.evalFarRidge(nx, h);
+      this.farRidgeY[c] = fy;
+      if (fy < minFarY) minFarY = fy;
       this.nearRidgeY[c] = this.evalNearRidge(nx, h);
     }
+    this._minFarRidgeY = minFarY;
 
     // Boreal spruce forest clustered along left and right headlands
     const pines = [];
@@ -252,21 +338,33 @@ export class AuroraLayer {
       };
     }
     this.stars = stars;
+    const visStars = [];
+    for (let i = 0; i < count; i++) {
+      const st = stars[i];
+      const cIdx = clamp(Math.round(st.x / this.stepX), 0, this.farRidgeY.length - 1);
+      if (st.y < this.farRidgeY[cIdx] - 8) visStars.push(st);
+    }
+    this._visibleStars = visStars;
 
     const dust = new Array(MILKY_DUST_COUNT);
+    const visDust = [];
     for (let i = 0; i < MILKY_DUST_COUNT; i++) {
       const u = i / MILKY_DUST_COUNT;
       const bandX = lerp(this.width * 0.05, this.width * 0.95, u) + randRange(-95, 95);
       const bandY = lerp(this.height * 0.36, this.height * 0.06, u) + randRange(-65, 65);
-      dust[i] = {
+      const d = {
         x: clamp(bandX, 8, this.width - 8),
         y: clamp(bandY, 8, this.shoreY * 0.88),
         char: DUST_CHARS[i % DUST_CHARS.length],
         alpha: randRange(0.10, 0.24),
         phase: randRange(0, Math.PI * 2)
       };
+      dust[i] = d;
+      const cIdx = clamp(Math.round(d.x / this.stepX), 0, this.farRidgeY.length - 1);
+      if (d.y < this.farRidgeY[cIdx] - 8) visDust.push(d);
     }
     this.milkyDust = dust;
+    this._visibleMilkyDust = visDust;
   }
 
   spawnMote(x, y, warm = false) {
@@ -429,6 +527,7 @@ export class AuroraLayer {
   }
 
   renderSoftSkyGlow(ctx, time, surgeActive, ecoActive) {
+    ensureAuroraGlowSprites();
     const w = this.width;
     const h = this.height;
     const energy = 1 + this.pulseBoost * 0.32 + surgeActive * 0.38;
@@ -436,26 +535,22 @@ export class AuroraLayer {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
 
-    // Seamless radial emerald mist nestled in the central fjord saddle
+    // Pre-baked radial emerald mist nestled in the central fjord saddle
     const saddleX = w * 0.5;
     const saddleY = this.shoreY * 0.86;
-    const horizonGrad = ctx.createRadialGradient(saddleX, saddleY, 10, saddleX, saddleY, w * 0.38);
-    horizonGrad.addColorStop(0, `rgba(52, 211, 153, ${(0.14 * energy).toFixed(3)})`);
-    horizonGrad.addColorStop(0.55, `rgba(13, 148, 136, ${(0.065 * energy).toFixed(3)})`);
-    horizonGrad.addColorStop(1, 'rgba(2, 7, 18, 0)');
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = horizonGrad;
-    ctx.fillRect(0, Math.max(0, saddleY - w * 0.38), w, this.shoreY - Math.max(0, saddleY - w * 0.38) + 8);
+    const hRad = w * 0.38;
+    ctx.globalAlpha = clamp(energy, 0.5, 1.6);
+    ctx.drawImage(HORIZON_SPRITE, saddleX - hRad, saddleY - hRad, hRad * 2, hRad * 2);
 
-    // Soft overlapping radial light plumes along each ribbon (zero hard polygon edges)
-    const plumeCount = ecoActive ? 12 : 20;
+    // Pre-baked radial light plumes along each ribbon (0 gradients/frame)
+    const plumeCount = ecoActive ? 10 : 16;
     const zenX = w * 0.52;
     const zenY = -h * 0.72;
 
     for (let b = 0; b < RIBBON_SPECS.length; b++) {
       if (ecoActive && b === 1) continue;
-      const spec = RIBBON_SPECS[b];
-      const baseAlpha = (b === 0 ? 0.14 : b === 1 ? 0.10 : 0.08) * energy;
+      const sprite = PLUME_SPRITES[b];
+      const baseAlpha = (b === 0 ? 0.16 : b === 1 ? 0.12 : 0.09) * energy;
 
       for (let i = 0; i < plumeCount; i++) {
         const u = (i + 0.5) / plumeCount;
@@ -465,18 +560,8 @@ export class AuroraLayer {
         const midX = pt.x + rayDx * (pt.rayH * 0.42);
         const rad = Math.max(48, pt.rayH * 0.72);
         const env = Math.sin(u * Math.PI);
-        const alpha = clamp(baseAlpha * (0.55 + 0.45 * env) * pt.pillar, 0.01, 0.22);
-
-        const g = ctx.createRadialGradient(midX, midY, 2, midX, midY, rad);
-        g.addColorStop(0, spec.glowColor);
-        g.addColorStop(0.45, spec.glowMid);
-        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(midX, midY, rad, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = clamp(baseAlpha * (0.55 + 0.45 * env) * pt.pillar, 0.01, 0.24);
+        ctx.drawImage(sprite, midX - rad, midY - rad, rad * 2, rad * 2);
       }
     }
 
@@ -493,12 +578,15 @@ export class AuroraLayer {
     const skyRows = this.skyRows;
     const stepX = this.stepX;
     const stepY = this.stepY;
+    const invStepX = 1 / stepX;
+    const invStepY = 1 / stepY;
     const frameTag = this._frameTag;
     const cellMask = ecoActive ? 1 : 0;
 
-    const steps = ecoActive ? 140 : 280;
-    const du = 0.004;
-    const nominalDx = (1.08 * w) / steps;
+    const steps = ecoActive ? 130 : 240;
+    const invSteps = 1 / steps;
+    const nominalDx = (1.08 * w) * invSteps;
+    const invNominalDx = 1 / Math.max(1, nominalDx);
     const zenX = w * 0.52;
     const zenY = -h * 0.72;
 
@@ -507,86 +595,156 @@ export class AuroraLayer {
     const waveRadius = this.waveAge * waveSpeed;
     const hasShock = this.waveAge < 2.2;
     const shockFade = hasShock ? (1 - this.waveAge / 2.2) * 0.62 : 0;
+    const baseSampleScale = ecoActive ? 1.55 : 0.82;
+    const time19 = time * 1.9;
+
+    const cellTag = this._cellTag;
+    const touchedIndices = this._touchedIndices;
+    const intensityBuf = this._intensityBuf;
+    const altSumBuf = this._altSumBuf;
+    const foldSumBuf = this._foldSumBuf;
+    const farRidgeY = this.farRidgeY;
+    const shoreY = this.shoreY;
+
+    let curPt = this._sampleA;
+    let nextPt = this._sampleB;
 
     for (let b = 0; b < RIBBON_SPECS.length; b++) {
       if (ecoActive && b === 1) continue;
       const spec = RIBBON_SPECS[b];
+      const altBias = spec.altBias;
+
+      // Evaluate first point once and reuse nextPt across consecutive steps (halves evalRibbonPoint calls)
+      this.evalRibbonPoint(b, 0, time, w, h, surgeActive, curPt);
 
       for (let s = 0; s <= steps; s++) {
-        const u = s / steps;
-        const pA = this.evalRibbonPoint(b, u, time, w, h, surgeActive, this._sampleA);
-        const pB = this.evalRibbonPoint(b, Math.min(1, u + du), time, w, h, surgeActive, this._sampleB);
+        const u = s * invSteps;
+        if (s < steps) {
+          this.evalRibbonPoint(b, (s + 1) * invSteps, time, w, h, surgeActive, nextPt);
+        }
 
-        const bx = pA.x;
-        const by = pA.y;
-        if (bx < -stepX * 2 || bx > w + stepX * 2) continue;
+        const bx = curPt.x;
+        const by = curPt.y;
+        const rayH = curPt.rayH;
+        const pillar = curPt.pillar;
 
-        const dxStep = (pB.x - pA.x) / (du * steps);
-        const foldRatio = Math.abs(dxStep) / Math.max(1, nominalDx);
-        const foldFactor = clamp(1.0 - foldRatio * 0.78, 0, 1);
-        const foldBoost = 1.0 + 1.25 * foldFactor * foldFactor;
+        if (bx >= -stepX * 2 && bx <= w + stepX * 2) {
+          const dxStep = s < steps ? nextPt.x - bx : 0;
+          const foldRatio = Math.abs(dxStep) * invNominalDx;
+          const foldFactor = clamp(1.0 - foldRatio * 0.78, 0, 1);
+          const foldBoost = 1.0 + 1.25 * foldFactor * foldFactor;
 
-        const shock = hasShock
-          ? Math.exp(-Math.pow((Math.abs(bx - this.waveOriginX) - waveRadius) / 96, 2)) * shockFade
-          : 0;
-
-        const rayH = pA.rayH;
-        const vStride = ecoActive ? stepY * 2 : stepY;
-        const vSteps = Math.max(4, Math.ceil((rayH + stepY) / vStride));
-        const rayDx = (zenX - bx) / Math.max(1, by - zenY);
-        const sampleScale = (ecoActive ? 1.45 : 0.72) * spec.weight * energyGain * (1 + shock) * foldBoost * pA.pillar;
-
-        for (let v = 0; v <= vSteps; v++) {
-          const hNorm = v / vSteps;
-          const dy = hNorm * rayH - stepY * 0.35;
-          const sx = bx + rayDx * Math.max(0, dy);
-          const sy = by - dy;
-
-          if (sy < 0 || sy >= this.shoreY) continue;
-          let col = Math.round(sx / stepX);
-          let row = Math.round(sy / stepY);
-          if (ecoActive) {
-            col &= ~cellMask;
-            row &= ~cellMask;
+          let shock = 0;
+          if (hasShock) {
+            const sd = (Math.abs(bx - this.waveOriginX) - waveRadius) / 96;
+            if (sd > -3 && sd < 3) shock = Math.exp(-(sd * sd)) * shockFade;
           }
-          if (col < 0 || col >= cols || row < 0 || row >= skyRows) continue;
-          if (row * stepY >= (this.farRidgeY[col] ?? this.shoreY) - 2) continue;
 
-          const lowerRim = Math.exp(-Math.pow(hNorm / 0.14, 2)) * 0.56;
-          const bodyFade = Math.pow(1 - hNorm, 1.18) * smoothstep(-0.02, 0.06, hNorm) * smoothstep(1.0, 0.68, hNorm);
-          const ripple = 0.86 + 0.14 * Math.sin(hNorm * 14.0 - time * 1.9 + u * 22.0);
-          const intensity = (bodyFade + lowerRim) * ripple * sampleScale;
-          if (intensity <= 0.06) continue;
+          const vStride = ecoActive ? stepY * 2 : stepY;
+          const vSteps = Math.max(4, Math.ceil((rayH + stepY) / vStride));
+          const invVSteps = 1 / vSteps;
+          const rayDx = (zenX - bx) / Math.max(1, by - zenY);
+          const sampleScale = baseSampleScale * spec.weight * energyGain * (1 + shock) * foldBoost * pillar;
 
-          const idx = row * cols + col;
-          if (this._cellTag[idx] !== frameTag) {
-            this._cellTag[idx] = frameTag;
-            this._touchedIndices[this._touchedCount++] = idx;
-            this._intensityBuf[idx] = intensity;
-            const alt = clamp(hNorm + spec.altBias, 0, 1);
-            this._altSumBuf[idx] = intensity * alt;
-            this._foldSumBuf[idx] = intensity * foldFactor;
-            this._rayPhaseBuf[idx] = intensity * (0.5 + 0.5 * Math.sin(u * 32.0 + time));
-          } else {
-            this._intensityBuf[idx] += intensity;
-            const alt = clamp(hNorm + spec.altBias, 0, 1);
-            this._altSumBuf[idx] += intensity * alt;
-            this._foldSumBuf[idx] += intensity * foldFactor;
-            this._rayPhaseBuf[idx] += intensity * (0.5 + 0.5 * Math.sin(u * 32.0 + time));
+          // Sin/cos recurrence along v (1 sin/cos per ribbon step instead of vSteps calls)
+          const phase0 = u * 22.0 - time19;
+          const dPhase = 14.0 * invVSteps;
+          let rSin = Math.sin(phase0);
+          let rCos = Math.cos(phase0);
+          const stepSin = Math.sin(dPhase);
+          const stepCos = Math.cos(dPhase);
+
+          for (let v = 0; v <= vSteps; v++) {
+            const hNorm = v * invVSteps;
+            const dy = hNorm * rayH - stepY * 0.35;
+            const sy = by - dy;
+
+            const curSin = rSin;
+            const nextSin = rSin * stepCos + rCos * stepSin;
+            rCos = rCos * stepCos - rSin * stepSin;
+            rSin = nextSin;
+
+            if (sy < 0 || sy >= shoreY) continue;
+            const sx = bx + rayDx * (dy > 0 ? dy : 0);
+            let col = Math.round(sx * invStepX);
+            let row = Math.round(sy * invStepY);
+            if (ecoActive) {
+              col &= ~cellMask;
+              row &= ~cellMask;
+            }
+            if (col < 0 || col >= cols || row < 0 || row >= skyRows) continue;
+            if (row * stepY >= (farRidgeY[col] ?? shoreY) - 2) continue;
+
+            const vProf = VPROFILE_LUT[(hNorm * AURORA_LUT_SIZE + 0.5) | 0];
+            const intensity = vProf * (0.86 + 0.14 * curSin) * sampleScale;
+            if (intensity <= 0.06) continue;
+
+            const idx = row * cols + col;
+            const alt = clamp(hNorm + altBias, 0, 1);
+            if (cellTag[idx] !== frameTag) {
+              cellTag[idx] = frameTag;
+              touchedIndices[this._touchedCount++] = idx;
+              intensityBuf[idx] = intensity;
+              altSumBuf[idx] = intensity * alt;
+              foldSumBuf[idx] = intensity * foldFactor;
+            } else {
+              intensityBuf[idx] += intensity;
+              altSumBuf[idx] += intensity * alt;
+              foldSumBuf[idx] += intensity * foldFactor;
+            }
           }
         }
+
+        const tmp = curPt;
+        curPt = nextPt;
+        nextPt = tmp;
       }
     }
+  }
+
+  ensureAtlasIndices(atlas) {
+    if (this._atlasIdxRef === atlas) return;
+    this._atlasIdxRef = atlas;
+    this._cFloor = Int16Array.from(FLOOR_CHARS, (ch) => atlas.charIndex[ch]);
+    this._cStream = Int16Array.from(STREAM_CHARS, (ch) => atlas.charIndex[ch]);
+    this._cVeil = Int16Array.from(VEIL_CHARS, (ch) => atlas.charIndex[ch]);
+    this._cCrown = Int16Array.from(CROWN_CHARS, (ch) => atlas.charIndex[ch]);
+    this._cWater = Int16Array.from(WATER_CHARS, (ch) => atlas.charIndex[ch]);
+    this._colIdx = {
+      core: atlas.colorIndex.auroraCore,
+      lime: atlas.colorIndex.auroraLime,
+      mint: atlas.colorIndex.auroraMint,
+      emerald: atlas.colorIndex.auroraEmerald,
+      greenDeep: atlas.colorIndex.auroraGreenDeep,
+      cyan: atlas.colorIndex.auroraCyan,
+      teal: atlas.colorIndex.auroraTeal,
+      aquaDeep: atlas.colorIndex.auroraAquaDeep,
+      indigo: atlas.colorIndex.auroraIndigo,
+      violet: atlas.colorIndex.auroraViolet,
+      purpleDeep: atlas.colorIndex.auroraPurpleDeep,
+      magenta: atlas.colorIndex.auroraMagenta,
+      crimson: atlas.colorIndex.auroraCrimson,
+      rockLight: atlas.colorIndex.fjordRockLight
+    };
   }
 
   flushAuroraGrid(ctx, atlas, time, surgeActive, ecoActive) {
     const cols = this.cols;
     const stepX = this.stepX;
     const stepY = this.stepY;
-    const wHalf = this.width * 0.5;
-    const hUiCenter = this.height * 0.49;
     const curtainScale = ecoActive ? this.glyphScale * 1.48 : this.glyphScale;
     const timeTick = Math.floor(time * 4.2);
+    const uiAttenBuf = this._uiAttenBuf;
+    const useFast = !atlas.hasCustomDrawGlyph();
+    let cFloor, cStream, cVeil, cCrown, colMap;
+    if (useFast) {
+      this.ensureAtlasIndices(atlas);
+      cFloor = this._cFloor;
+      cStream = this._cStream;
+      cVeil = this._cVeil;
+      cCrown = this._cCrown;
+      colMap = this._colIdx;
+    }
 
     let lastAlpha = -1;
     const count = this._touchedCount;
@@ -596,7 +754,7 @@ export class AuroraLayer {
       const rawInt = this._intensityBuf[idx];
       if (rawInt <= 0.13) continue;
 
-      const row = Math.floor(idx / cols);
+      const row = (idx / cols) | 0;
       const col = idx - row * cols;
       const sx = col * stepX;
       const sy = row * stepY;
@@ -604,60 +762,83 @@ export class AuroraLayer {
       const inv = 1 / rawInt;
       const hNorm = clamp(this._altSumBuf[idx] * inv, 0, 1);
       const foldAvg = clamp(this._foldSumBuf[idx] * inv, 0, 1);
-      const intensity = 1 - Math.exp(-rawInt * 0.92);
-
-      // Smooth radial legibility feathering behind central clock, spotlight search & hint
-      const ux = (sx - wHalf) / 320;
-      const uy = (sy - hUiCenter) / 195;
-      const r2 = ux * ux + uy * uy;
-      const uiAtten = r2 < 1 ? lerp(0.24, 1.0, smoothstep(0.14, 1.0, r2)) : 1.0;
+      const intensity = rawInt >= 6 ? 0.996 : EXP_TONE_92_LUT[(rawInt * INV_RAW_MAX + 0.5) | 0];
+      const uiAtten = uiAttenBuf[idx];
 
       const alpha = clamp(intensity * (0.86 + foldAvg * 0.16) * uiAtten, 0.08, 0.97);
       if (alpha <= 0.08) continue;
 
-      let colorKey;
-      let glowing = false;
-
-      if (hNorm < 0.14) {
-        if (intensity > 0.72 || foldAvg > 0.45) {
-          colorKey = 'auroraCore';
-          glowing = !ecoActive;
-        } else if (intensity > 0.46) {
-          colorKey = 'auroraLime';
-          glowing = !ecoActive;
-        } else {
-          colorKey = 'auroraMint';
-        }
-      } else if (hNorm < 0.30) {
-        colorKey = intensity > 0.62 ? 'auroraMint' : intensity > 0.36 ? 'auroraEmerald' : 'auroraGreenDeep';
-        glowing = !ecoActive && intensity > 0.68;
-      } else if (hNorm < 0.52) {
-        colorKey = intensity > 0.52 ? 'auroraCyan' : intensity > 0.30 ? 'auroraTeal' : 'auroraAquaDeep';
-        glowing = !ecoActive && intensity > 0.65;
-      } else if (hNorm < 0.74) {
-        colorKey = intensity > 0.42 || surgeActive > 0.2 ? 'auroraViolet' : 'auroraIndigo';
-      } else {
-        colorKey = intensity > 0.40 || surgeActive > 0.25 ? 'auroraCrimson' : intensity > 0.25 ? 'auroraMagenta' : 'auroraPurpleDeep';
-      }
-
-      const hash = (col * 17 + row * 29 + timeTick) % 7;
-      let ch;
-      if (hNorm < 0.14 && intensity > 0.66) {
-        ch = FLOOR_CHARS[hash % FLOOR_CHARS.length];
-      } else if (intensity > 0.48) {
-        ch = STREAM_CHARS[hash % STREAM_CHARS.length];
-      } else if (hNorm < 0.68 && intensity > 0.24) {
-        ch = VEIL_CHARS[hash % VEIL_CHARS.length];
-      } else {
-        ch = CROWN_CHARS[hash % CROWN_CHARS.length];
-      }
-
-      if (Math.abs(alpha - lastAlpha) > 0.04) {
+      if (Math.abs(alpha - lastAlpha) > 0.05) {
         ctx.globalAlpha = alpha;
         lastAlpha = alpha;
       }
 
-      atlas.drawGlyph(ctx, ch, colorKey, glowing, sx, sy, curtainScale);
+      const hash = (col * 17 + row * 29 + timeTick) % 7;
+      let glowing = false;
+
+      if (useFast) {
+        let rIdx;
+        if (hNorm < 0.14) {
+          if (intensity > 0.72 || foldAvg > 0.45) {
+            rIdx = colMap.core;
+            glowing = !ecoActive;
+          } else if (intensity > 0.46) {
+            rIdx = colMap.lime;
+            glowing = !ecoActive;
+          } else {
+            rIdx = colMap.mint;
+          }
+        } else if (hNorm < 0.30) {
+          rIdx = intensity > 0.62 ? colMap.mint : intensity > 0.36 ? colMap.emerald : colMap.greenDeep;
+          glowing = !ecoActive && intensity > 0.68;
+        } else if (hNorm < 0.52) {
+          rIdx = intensity > 0.52 ? colMap.cyan : intensity > 0.30 ? colMap.teal : colMap.aquaDeep;
+          glowing = !ecoActive && intensity > 0.65;
+        } else if (hNorm < 0.74) {
+          rIdx = intensity > 0.42 || surgeActive > 0.2 ? colMap.violet : colMap.indigo;
+        } else {
+          rIdx = intensity > 0.40 || surgeActive > 0.25 ? colMap.crimson : intensity > 0.25 ? colMap.magenta : colMap.purpleDeep;
+        }
+
+        let cIdx;
+        if (hNorm < 0.14 && intensity > 0.66) cIdx = cFloor[hash % cFloor.length];
+        else if (intensity > 0.48) cIdx = cStream[hash % cStream.length];
+        else if (hNorm < 0.68 && intensity > 0.24) cIdx = cVeil[hash % cVeil.length];
+        else cIdx = cCrown[hash % cCrown.length];
+
+        atlas.drawGlyphIndexed(ctx, cIdx, rIdx, glowing, sx, sy, curtainScale);
+      } else {
+        let colorKey;
+        if (hNorm < 0.14) {
+          if (intensity > 0.72 || foldAvg > 0.45) {
+            colorKey = 'auroraCore';
+            glowing = !ecoActive;
+          } else if (intensity > 0.46) {
+            colorKey = 'auroraLime';
+            glowing = !ecoActive;
+          } else {
+            colorKey = 'auroraMint';
+          }
+        } else if (hNorm < 0.30) {
+          colorKey = intensity > 0.62 ? 'auroraMint' : intensity > 0.36 ? 'auroraEmerald' : 'auroraGreenDeep';
+          glowing = !ecoActive && intensity > 0.68;
+        } else if (hNorm < 0.52) {
+          colorKey = intensity > 0.52 ? 'auroraCyan' : intensity > 0.30 ? 'auroraTeal' : 'auroraAquaDeep';
+          glowing = !ecoActive && intensity > 0.65;
+        } else if (hNorm < 0.74) {
+          colorKey = intensity > 0.42 || surgeActive > 0.2 ? 'auroraViolet' : 'auroraIndigo';
+        } else {
+          colorKey = intensity > 0.40 || surgeActive > 0.25 ? 'auroraCrimson' : intensity > 0.25 ? 'auroraMagenta' : 'auroraPurpleDeep';
+        }
+
+        let ch;
+        if (hNorm < 0.14 && intensity > 0.66) ch = FLOOR_CHARS[hash % FLOOR_CHARS.length];
+        else if (intensity > 0.48) ch = STREAM_CHARS[hash % STREAM_CHARS.length];
+        else if (hNorm < 0.68 && intensity > 0.24) ch = VEIL_CHARS[hash % VEIL_CHARS.length];
+        else ch = CROWN_CHARS[hash % CROWN_CHARS.length];
+
+        atlas.drawGlyph(ctx, ch, colorKey, glowing, sx, sy, curtainScale);
+      }
     }
   }
 
@@ -733,7 +914,7 @@ export class AuroraLayer {
   }
 
   ensureTerrainCache(atlas, ecoActive) {
-    const dpr = atlas.dpr || 1;
+    const dpr = Math.min(atlas.dpr || 1, ecoActive ? 1.0 : 1.25);
     const style = atlas.glyphStyle || 'classic';
     const w = this.width;
     const h = this.height;
@@ -748,22 +929,18 @@ export class AuroraLayer {
       return this._terrainCanvas;
     }
 
+    const topY = Math.max(0, Math.floor((this._minFarRidgeY || h * 0.35) - 24));
+    const cropH = Math.max(1, h - topY);
     const pxW = Math.max(1, Math.ceil(w * dpr));
-    const pxH = Math.max(1, Math.ceil(h * dpr));
+    const pxH = Math.max(1, Math.ceil(cropH * dpr));
     let cache = this._terrainCanvas;
     if (!cache || cache.width !== pxW || cache.height !== pxH) {
-      if (typeof OffscreenCanvas !== 'undefined') {
-        cache = new OffscreenCanvas(pxW, pxH);
-      } else {
-        cache = document.createElement('canvas');
-        cache.width = pxW;
-        cache.height = pxH;
-      }
+      cache = createOffscreen(pxW, pxH);
     }
 
     const tctx = cache.getContext('2d');
-    tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    tctx.clearRect(0, 0, w, h);
+    tctx.setTransform(dpr, 0, 0, dpr, 0, -topY * dpr);
+    tctx.clearRect(0, topY, w, cropH);
 
     const gScale = this.glyphScale;
     const colStep = ecoActive ? 2 : 1;
@@ -894,6 +1071,8 @@ export class AuroraLayer {
     this._terrainCanvas = cache;
     this._terrainW = w;
     this._terrainH = h;
+    this._terrainTopY = topY;
+    this._terrainCropH = cropH;
     this._terrainDpr = dpr;
     this._terrainEco = ecoActive;
     this._terrainGlyphStyle = style;
@@ -914,6 +1093,20 @@ export class AuroraLayer {
     const rowStep = ecoActive ? 2 : 1;
     const dockCenterX = w * 0.5;
     const dockTopY = h - 115;
+    const invW = 1 / Math.max(1, w);
+    const useFast = !atlas.hasCustomDrawGlyph();
+    let cWater, colMap;
+    if (useFast) {
+      this.ensureAtlasIndices(atlas);
+      cWater = this._cWater;
+      colMap = this._colIdx;
+    }
+
+    const dAng = 0.14 * colStep;
+    const stepSin = Math.sin(dAng);
+    const stepCos = Math.cos(dAng);
+    const time22 = time * 2.2;
+    const time35 = time * 3.5;
 
     let lastAlpha = -1;
     const startRow = Math.ceil((shoreY + stepY * 0.8) / stepY);
@@ -923,71 +1116,86 @@ export class AuroraLayer {
       if (wy > h - 4) break;
 
       const depthT = clamp((wy - shoreY) / Math.max(24, h - shoreY), 0, 1);
-      // Map the bright upper aurora sky [0.46h .. 0.08h] directly into the fjord mirror [shoreY .. h]
       const skyY = lerp(h * 0.44, h * 0.08, depthT);
       let skyRow = Math.round(skyY / stepY);
       if (ecoActive) skyRow &= ~1;
       if (skyRow < 0 || skyRow >= skyRows) continue;
 
       const depthFade = (1 - depthT * 0.48) * smoothstep(0.0, 0.07, depthT);
+      const waveShift = Math.floor(time35 + depthT * 5);
+      const rowWaveBase = row * 3 + waveShift;
+      const rippleAmp = 1.2 + depthT * 2.4;
+      const skyRowOff = skyRow * cols;
+      const isDockRow = wy > dockTopY;
+
+      let rSin = Math.sin(wy * 0.24 - time22);
+      let rCos = Math.cos(wy * 0.24 - time22);
 
       for (let col = 0; col < cols; col += colStep) {
         const wx = col * stepX;
-        if (wx > w) continue;
+        const curSin = rSin;
+        const nextSin = rSin * stepCos + rCos * stepSin;
+        rCos = rCos * stepCos - rSin * stepSin;
+        rSin = nextSin;
+        if (wx > w) break;
 
-        const rippleOffset = Math.sin(wy * 0.24 - time * 2.2 + col * 0.14) * (1.2 + depthT * 2.4);
-        let srcCol = Math.round(col + rippleOffset);
+        let srcCol = Math.round(col + curSin * rippleAmp);
         if (ecoActive) srcCol &= ~1;
         if (srcCol < 0 || srcCol >= cols) continue;
 
-        const srcIdx = skyRow * cols + srcCol;
-        const hasSky = this._cellTag[srcIdx] === frameTag;
-        const rawInt = hasSky ? this._intensityBuf[srcIdx] : 0;
+        const srcIdx = skyRowOff + srcCol;
+        const rawInt = this._cellTag[srcIdx] === frameTag ? this._intensityBuf[srcIdx] : 0;
+        const hasAmbient = rawInt <= 0.14 && (col + row) % 3 === 0;
+        if (rawInt <= 0.14 && !hasAmbient) continue;
 
-        // Avoid obscuring inverted peak shadow near dark outer flanks while keeping open fjord bay luminous
-        const nx = wx / Math.max(1, w);
+        const nx = wx * invW;
         const farPeakH = shoreY - (this.farRidgeY[srcCol] ?? shoreY);
         const inPeakShadow = wy < shoreY + farPeakH * 0.42;
         const shadowAtten = inPeakShadow ? (nx < 0.28 || nx > 0.72 ? 0.36 : 0.68) : 1.0;
-
-        // Softly attenuate behind bottom river stones dock
-        const dockAtten = Math.abs(wx - dockCenterX) < 255 && wy > dockTopY ? 0.44 : 1.0;
+        const dockAtten = isDockRow && Math.abs(wx - dockCenterX) < 255 ? 0.44 : 1.0;
 
         let alpha;
-        let colorKey;
+        let chIdx = (col + rowWaveBase) % WATER_CHARS.length;
+
         if (rawInt > 0.14) {
-          const skyInt = 1 - Math.exp(-rawInt * 0.98);
+          const skyInt = rawInt >= 6 ? 0.997 : EXP_TONE_98_LUT[(rawInt * INV_RAW_MAX + 0.5) | 0];
           alpha = clamp(skyInt * depthFade * shadowAtten * dockAtten * 0.86, 0.07, 0.82);
-          const hNorm = clamp(this._altSumBuf[srcIdx] / rawInt, 0, 1);
-          if (hNorm < 0.18) {
-            colorKey = skyInt > 0.65 ? 'auroraLime' : 'auroraMint';
-          } else if (hNorm < 0.38) {
-            colorKey = 'auroraEmerald';
-          } else if (hNorm < 0.58) {
-            colorKey = skyInt > 0.45 ? 'auroraCyan' : 'auroraTeal';
-          } else if (hNorm < 0.78) {
-            colorKey = 'auroraViolet';
-          } else {
-            colorKey = surgeActive > 0.2 ? 'auroraCrimson' : 'auroraMagenta';
+          if (alpha <= 0.04) continue;
+          if (Math.abs(alpha - lastAlpha) > 0.05) {
+            ctx.globalAlpha = alpha;
+            lastAlpha = alpha;
           }
-        } else if ((col + row) % 3 === 0) {
-          // Subtle ambient icy water shimmer across dark fjord surface
-          alpha = clamp(0.14 * depthFade * shadowAtten * dockAtten, 0.03, 0.14);
-          colorKey = 'fjordRockLight';
+          const hNorm = clamp(this._altSumBuf[srcIdx] / rawInt, 0, 1);
+          if (useFast) {
+            let rIdx;
+            if (hNorm < 0.18) rIdx = skyInt > 0.65 ? colMap.lime : colMap.mint;
+            else if (hNorm < 0.38) rIdx = colMap.emerald;
+            else if (hNorm < 0.58) rIdx = skyInt > 0.45 ? colMap.cyan : colMap.teal;
+            else if (hNorm < 0.78) rIdx = colMap.violet;
+            else rIdx = surgeActive > 0.2 ? colMap.crimson : colMap.magenta;
+            atlas.drawGlyphIndexed(ctx, cWater[chIdx], rIdx, false, wx, wy, scale);
+          } else {
+            let colorKey;
+            if (hNorm < 0.18) colorKey = skyInt > 0.65 ? 'auroraLime' : 'auroraMint';
+            else if (hNorm < 0.38) colorKey = 'auroraEmerald';
+            else if (hNorm < 0.58) colorKey = skyInt > 0.45 ? 'auroraCyan' : 'auroraTeal';
+            else if (hNorm < 0.78) colorKey = 'auroraViolet';
+            else colorKey = surgeActive > 0.2 ? 'auroraCrimson' : 'auroraMagenta';
+            atlas.drawGlyph(ctx, WATER_CHARS[chIdx], colorKey, false, wx, wy, scale);
+          }
         } else {
-          continue;
+          alpha = clamp(0.14 * depthFade * shadowAtten * dockAtten, 0.03, 0.14);
+          if (alpha <= 0.04) continue;
+          if (Math.abs(alpha - lastAlpha) > 0.05) {
+            ctx.globalAlpha = alpha;
+            lastAlpha = alpha;
+          }
+          if (useFast) {
+            atlas.drawGlyphIndexed(ctx, cWater[chIdx], colMap.rockLight, false, wx, wy, scale);
+          } else {
+            atlas.drawGlyph(ctx, WATER_CHARS[chIdx], 'fjordRockLight', false, wx, wy, scale);
+          }
         }
-
-        if (alpha <= 0.04) continue;
-
-        const waveShift = Math.floor(time * 3.5 + depthT * 5);
-        const ch = WATER_CHARS[(col + row * 3 + waveShift) % WATER_CHARS.length];
-
-        if (Math.abs(alpha - lastAlpha) > 0.04) {
-          ctx.globalAlpha = alpha;
-          lastAlpha = alpha;
-        }
-        atlas.drawGlyph(ctx, ch, colorKey, false, wx, wy, scale);
       }
     }
 
@@ -1016,29 +1224,28 @@ export class AuroraLayer {
     const h = this.height;
     const surgeActive = this.surgeTimer > 0 ? Math.min(1, this.surgeTimer / 2.5) : 0;
 
-    // 1. Faint polar Milky Way dust across the high arctic night sky
+    // 1. Faint polar Milky Way dust (pre-culled above mountain ridges)
     let lastStarAlpha = -1;
-    for (let i = 0; i < this.milkyDust.length; i++) {
-      const d = this.milkyDust[i];
-      const cIdx = clamp(Math.round(d.x / this.stepX), 0, this.farRidgeY.length - 1);
-      if (d.y >= this.farRidgeY[cIdx] - 8) continue;
+    const starStep = ecoActive ? 2 : 1;
+    const visDust = this._visibleMilkyDust;
+    for (let i = 0; i < visDust.length; i += starStep) {
+      const d = visDust[i];
       const alpha = d.alpha * (0.8 + 0.2 * Math.sin(time * 0.7 + d.phase));
-      if (Math.abs(alpha - lastStarAlpha) > 0.03) {
+      if (Math.abs(alpha - lastStarAlpha) > 0.04) {
         ctx.globalAlpha = alpha;
         lastStarAlpha = alpha;
       }
       atlas.drawGlyph(ctx, d.char, 'starBlue', false, d.x, d.y, 0.72);
     }
 
-    // 2. Twinkling arctic starfield clipped cleanly above mountain ridges
-    for (let i = 0; i < this.stars.length; i++) {
-      const st = this.stars[i];
-      const cIdx = clamp(Math.round(st.x / this.stepX), 0, this.farRidgeY.length - 1);
-      if (st.y >= this.farRidgeY[cIdx] - 8) continue;
+    // 2. Twinkling arctic starfield (pre-culled above mountain ridges)
+    const visStars = this._visibleStars;
+    for (let i = 0; i < visStars.length; i += starStep) {
+      const st = visStars[i];
       const twinkle = 0.52 + 0.48 * Math.sin(time * st.speed + st.phase);
       const alpha = st.baseAlpha * twinkle;
       if (alpha <= 0.03) continue;
-      if (Math.abs(alpha - lastStarAlpha) > 0.03) {
+      if (Math.abs(alpha - lastStarAlpha) > 0.04) {
         ctx.globalAlpha = alpha;
         lastStarAlpha = alpha;
       }
@@ -1076,10 +1283,10 @@ export class AuroraLayer {
     this.accumulateAuroraCurtains(time, surgeActive, ecoActive);
     this.flushAuroraGrid(ctx, atlas, time, surgeActive, ecoActive);
 
-    // 5. Cached faceted Lofoten alpine peaks, boreal spruce forest, cabin & fjord mirror base
+    // 5. Cached cropped Lofoten alpine peaks, boreal spruce forest, cabin & fjord mirror base
     const terrainCache = this.ensureTerrainCache(atlas, ecoActive);
     ctx.globalAlpha = 1;
-    ctx.drawImage(terrainCache, 0, 0, w, h);
+    ctx.drawImage(terrainCache, 0, this._terrainTopY, w, this._terrainCropH);
 
     // 6. Live rippled aurora & cabin water reflection below the glacial shoreline
     this.renderFjordReflection(ctx, atlas, time, surgeActive, ecoActive);

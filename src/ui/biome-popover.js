@@ -179,8 +179,13 @@ export function createBiomePopoverController(options) {
       setOpen(false);
     }
   };
+  let resizeRafId = null;
   const onResize = () => {
-    if (!biomePopover.hidden) positionPopover();
+    if (biomePopover.hidden || resizeRafId !== null) return;
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      if (!biomePopover.hidden) positionPopover();
+    });
   };
   document.addEventListener('click', onDocClick);
   window.addEventListener('resize', onResize);
@@ -190,6 +195,10 @@ export function createBiomePopoverController(options) {
     isOpen: () => !biomePopover.hidden,
     syncUI,
     destroy() {
+      if (resizeRafId !== null) {
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = null;
+      }
       biomePopover.removeEventListener('keydown', onPopoverKeyDown);
       document.removeEventListener('click', onDocClick);
       window.removeEventListener('resize', onResize);
